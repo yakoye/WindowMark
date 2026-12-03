@@ -184,7 +184,7 @@ std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
     bool hasForeground = false;
     for (const auto& entry : snapshot.windows) {
         if (entry.hwnd != snapshot.foreground) continue;
-        if (entry.cloaked || entry.minimized) break;
+        if (entry.cloaked || entry.minimized || entry.fullyTransparent) break;
         // 鼠标能穿过去的窗口谁都不挡，理由同下面的 occluders。它几乎不可能成为前台，
         // 但真成了也不能拿它的矩形去裁别人。
         if (entry.passThrough) break;
@@ -207,7 +207,7 @@ std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
     // 这种 owned window，z 序上位于主窗口之上），那段边框就该让开——开后门的结果是
     // 边框横穿对话框把它切成两半。
     for (const auto& entry : snapshot.windows) {
-        const bool paintable = !entry.cloaked && !entry.minimized;
+        const bool paintable = !entry.cloaked && !entry.minimized && !entry.fullyTransparent;
 
         if (paintable) {
             if (const auto it = wanted.find(entry.hwnd); it != wanted.end()) {
@@ -299,7 +299,7 @@ std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
                         std::vector<Rect> fgOccluders;
                         for (const auto& other : snapshot.windows) {
                             if (other.hwnd == entry.hwnd) break;   // 只看排在它前面的
-                            if (other.cloaked || other.minimized) continue;
+                            if (other.cloaked || other.minimized || other.fullyTransparent) continue;
                             if (other.passThrough) continue;
                             if (other.topmost) continue;
                             if (other.treatAsTopmost || other.owner == entry.hwnd) {

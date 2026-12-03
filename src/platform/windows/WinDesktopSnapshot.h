@@ -27,7 +27,10 @@ struct SnapshotWindow {
     // 鼠标能穿过去（见 PassesMouseThrough）。这种窗口不算遮挡物：WGestures 那种铺满全屏、
     // 置顶、完全透明的窗口眼睛看不见，当成遮挡物就会把屏幕上所有边框裁光。
     bool passThrough{false};
+    bool fullyTransparent{false};
 };
+
+[[nodiscard]] bool IsFullyTransparent(HWND hwnd);
 
 // 一块显示器的两个矩形。
 //

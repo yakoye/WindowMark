@@ -72,6 +72,7 @@ namespace {
     const std::vector<std::wstring>& treatAsTopmostClasses) {
     SnapshotWindow entry;
     entry.hwnd = hwnd;
+    entry.fullyTransparent = IsFullyTransparent(hwnd);
     entry.desktop = IsDesktopWindow(hwnd);
     entry.frame = FrameOf(hwnd, shadowInsets);
     entry.cloaked = IsCloaked(hwnd);
@@ -168,6 +169,14 @@ void MarkPassThrough(DesktopSnapshot& snapshot) {
 }
 
 } // namespace
+
+bool IsFullyTransparent(HWND hwnd) {
+    if (!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) return false;
+    BYTE alpha{};
+    DWORD flags{};
+    return GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags) &&
+           (flags & LWA_ALPHA) && alpha == 0;
+}
 
 DesktopSnapshot CaptureDesktop(const std::vector<ShadowInset>& shadowInsets,
                               const std::vector<std::wstring>& treatAsTopmostClasses) {

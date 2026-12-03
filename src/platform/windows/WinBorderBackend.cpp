@@ -163,6 +163,7 @@ void WinBorderBackend::StartSessionWatch() {
     SetWindowLongPtrW(sessionWindow_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     // 注册失败就当没有这个功能：锁屏时多画几帧没人看见的东西，比起启动不起来是小事。
     WTSRegisterSessionNotification(sessionWindow_, NOTIFY_FOR_THIS_SESSION);
+    SetTimer(sessionWindow_, 1, 250, nullptr);
 }
 
 void WinBorderBackend::StopSessionWatch() noexcept {
@@ -175,6 +176,21 @@ void WinBorderBackend::StopSessionWatch() noexcept {
 
 LRESULT CALLBACK WinBorderBackend::SessionProc(HWND hwnd, UINT msg, WPARAM wParam,
                                                LPARAM lParam) {
+    // 单独改变整窗 alpha 时，位置和可见样式均可保持不变。
+    if (msg == WM_TIMER && wParam == 1) {
+        auto* self = reinterpret_cast<WinBorderBackend*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (self && self->started_ && !self->suspended_ && self->snapshotValid_) {
+            for (const auto& entry : self->snapshot_.windows) {
+                if (entry.minimized || entry.cloaked) continue;
+                if (entry.fullyTransparent != IsFullyTransparent(entry.hwnd)) {
+                    self->snapshotValid_ = false;
+                    self->Redraw();
+                    break;
+                }
+            }
+        }
+        return 0;
+    }
     if (msg == WM_WTSSESSION_CHANGE) {
         auto* self =
             reinterpret_cast<WinBorderBackend*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));

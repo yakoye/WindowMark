@@ -657,6 +657,8 @@ void CollectBorders(const Settings& settings, const std::vector<RunningCopy>& ru
             row.skip = L"WindowMark 自己的窗口";
         } else if (path.empty()) {
             row.skip = L"取不到进程路径";
+        } else if (w.fullyTransparent) {
+            row.skip = L"整窗透明度为零";
         } else if (w.minimized) {
             row.skip = L"最小化";
         } else if (w.maximized) {
