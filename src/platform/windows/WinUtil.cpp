@@ -296,17 +296,33 @@ std::vector<ShadowInset> ParseShadowInsets(const std::vector<std::string>& entri
         int values[4]{};
         if (!ParseFourInts(entry.substr(colon + 1), values)) continue;
         if (values[0] == 0 && values[1] == 0 && values[2] == 0 && values[3] == 0) continue;
-        out.push_back(ShadowInset{Utf8ToWide(entry.substr(0, colon)), values[0], values[1],
-                                  values[2], values[3]});
+        const auto selector = entry.substr(0, colon);
+        const auto separator = selector.find('@');
+        std::wstring executable;
+        std::wstring className;
+        if (separator == std::string::npos) {
+            className = Utf8ToWide(selector);
+        } else {
+            executable = Utf8ToWide(selector.substr(0, separator));
+            className = Utf8ToWide(selector.substr(separator + 1));
+            if (executable.empty() || className.empty()) continue;
+        }
+        out.push_back({className, values[0], values[1], values[2], values[3], executable});
     }
     return out;
 }
 
-void ApplyShadowInset(RECT& rect, const wchar_t* className,
+void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
                       const std::vector<ShadowInset>& insets) {
     if (insets.empty() || className == nullptr) return;
     for (const auto& shadow : insets) {
         if (shadow.className != className) continue;
+        if (!shadow.executable.empty()) {
+            DWORD pid{};
+            GetWindowThreadProcessId(hwnd, &pid);
+            const auto name = std::filesystem::path(QueryProcessPath(pid)).filename().wstring();
+            if (_wcsicmp(name.c_str(), shadow.executable.c_str()) != 0) continue;
+        }
         const LONG width = rect.right - rect.left;
         const LONG height = rect.bottom - rect.top;
         // 收过头会让矩形翻转。写错的值应该看着不对，而不是让边框消失或者反着画。

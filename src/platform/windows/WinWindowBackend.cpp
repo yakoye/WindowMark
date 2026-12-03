@@ -243,7 +243,7 @@ Rect WinWindowBackend::FrameFor(HWND hwnd) const {
             GetClassNameW(hwnd, className, static_cast<int>(std::size(className)));
             // inset 是四个方向的内缩量，和矩形的加减方向相反，所以借一个矩形来算。
             RECT probe{0, 0, width, height};
-            ApplyShadowInset(probe, className, shadowInsets_);
+            ApplyShadowInset(hwnd, probe, className, shadowInsets_);
             inset.left += probe.left;
             inset.top += probe.top;
             inset.right -= width - probe.right;

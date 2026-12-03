@@ -63,6 +63,7 @@ struct ShadowInset {
     int top{};
     int right{};
     int bottom{};
+    std::wstring executable;
 };
 
 // 解析 "类名:左,上,右,下" 形式的配置项，跳过写坏的和全零的。
@@ -71,7 +72,7 @@ struct ShadowInset {
 
 // 按类名把矩形往里收。收过头会让矩形翻转，那种值一律忽略——写错了该看着不对，
 // 而不是让边框消失或者反着画。
-void ApplyShadowInset(RECT& rect, const wchar_t* className,
+void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
                       const std::vector<ShadowInset>& insets);
 
 // forceInclude 里的类名跳过所有「这算不算一个窗口」的判据，只保留最基本的三条：

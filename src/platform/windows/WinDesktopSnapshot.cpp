@@ -45,7 +45,7 @@ constexpr int kZOrderLimit = 4096;
     if (!shadowInsets.empty() && IsZoomed(hwnd) == FALSE) {
         wchar_t className[128]{};
         if (GetClassNameW(hwnd, className, static_cast<int>(std::size(className))) > 0) {
-            ApplyShadowInset(frame, className, shadowInsets);
+            ApplyShadowInset(hwnd, frame, className, shadowInsets);
         }
     }
     return frame;
