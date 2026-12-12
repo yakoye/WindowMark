@@ -1,4 +1,5 @@
 #include "ClipKeeperIdentity.h"
+#include "WinAboutLink.h"
 #include "WinBorderBackend.h"
 #include "WinConfigPathDialog.h"
 #include "WinControlWindow.h"
@@ -37,6 +38,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -141,8 +143,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                                           exe.parent_path().c_str(), SW_SHOWNORMAL)) > 32 ? 0 : 8;
         }
         const auto path = windowmark::win::PortableConfigPath();
-        const auto settings = windowmark::Settings::LoadOrCreate(path);
-        return windowmark::Settings::Save(path, settings) ? 0 : 9;
+        // 自检只准备缺失的配置。已有文件不能被旧版本的解析和序列化丢掉未知字段。
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec)) {
+            return std::filesystem::is_regular_file(path, ec) && std::ifstream(path).good() ? 0 : 9;
+        }
+        if (ec || path.empty()) return 9;
+        return windowmark::Settings::Save(path, windowmark::Settings{}) ? 0 : 9;
     }
     const bool autoStartLaunch = HasArgument(L"--autostart");
     LogAutoStartPhase(autoStartLaunch, L"attempt");
@@ -883,10 +890,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // TaskDialog rather than MessageBox: MessageBox only takes the stock system icons,
         // so the about box was showing the generic blue "i" instead of the app's own.
         const std::wstring content =
-            std::wstring(L"两个独立的窗口增强功能，合在一个托盘程序里：\n"
-                         L"  • 窗口书签 — 同一应用的每个窗口共享一组书签，点击即可切换\n"
-                         L"  • 窗口边框 — 为每个窗口描边，区分当前活动窗口\n\n"
-                         L"作者：yekoye\n"
+            std::wstring(L"窗口书签、边框、置顶与拖动\n"
+                         L"鼠标控制、任务栏输入法占位保护与剪贴板守护\n\n"
+                         L"作者：yakoye\n"
                          L"邮箱：yuxiang_163com@163.com\n\n"
                          L"程序位置：\n") +
             windowmark::win::InstalledExePath().wstring() + L"\n\n" +
@@ -908,7 +914,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         config.cbSize = sizeof(config);
         config.hwndParent = control.NativeHandle();
         config.hInstance = GetModuleHandleW(nullptr);
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+        const auto projectLink = windowmark::win::ProjectLinkMarkup();
+        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_ENABLE_HYPERLINKS;
+        config.pszFooter = projectLink.c_str();
         // 赞赏入口。放在「确定」那一行的左边——TaskDialog 的脚注永远在按钮行**下面**、
         // 单独占一条带子，而要的就是按钮行本身那一行，所以对话框建好之后自己往上面挂一个
         // 红心图标加一个链接（AttachDonateLink）。收款码没编进 exe 时整行不出现。
@@ -937,8 +945,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             HICON heart;
         } aboutState{&aboutDialog, heart};
 
-        config.pfCallback = [](HWND hwnd, UINT msg, WPARAM, LPARAM,
+        config.pfCallback = [](HWND hwnd, UINT msg, WPARAM, LPARAM param,
                                LONG_PTR data) -> HRESULT {
+            if (msg == TDN_HYPERLINK_CLICKED) {
+                windowmark::win::OpenProjectLink(hwnd, reinterpret_cast<const wchar_t*>(param));
+                return S_OK;
+            }
             auto* state = reinterpret_cast<AboutCallbackState*>(data);
             if (msg == TDN_CREATED) {
                 *state->out = hwnd;

@@ -227,6 +227,7 @@ bool MonitorOverlay::EnsureBandPosition() {
     // 「跨进程锚定被 UIPI 拒绝 / 卡死」的坑。
     SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     MoveToBandTail();
+    repaint_ = true;
     return true;
 }
 
@@ -288,7 +289,11 @@ void MonitorOverlay::Render(const std::vector<BorderStroke>& strokes) {
     for (const BorderStroke& stroke : lastSegments_) {
         if (!has(current, stroke)) growDirty(stroke.rect);
     }
-    lastSegments_ = current;
+    // 上次提交失败时位图与屏幕不同步，即使本帧为空，也必须一起修正。
+    if (repaint_) {
+        dirty = {0, 0, width, height};
+        anyDirty = true;
+    }
 
     if (!anyDirty) {
         g_render.fillMs += RenderMsSince(fillStart);
@@ -435,7 +440,8 @@ void MonitorOverlay::Render(const std::vector<BorderStroke>& strokes) {
     info.dwFlags = ULW_ALPHA;
     // 只提交变化的那一块。整屏提交实测 2.09ms，脏矩形 0.91ms——白拿的三倍余量。
     info.prcDirty = &dirty;
-    UpdateLayeredWindowIndirect(hwnd_, &info);
+    repaint_ = UpdateLayeredWindowIndirect(hwnd_, &info) == FALSE;
+    if (!repaint_) lastSegments_.swap(current);
 
     g_render.commitMs += RenderMsSince(commitStart);
     g_render.dirtyMegapixels +=
@@ -454,6 +460,7 @@ void MonitorOverlay::Destroy() noexcept {
     hwnd_ = nullptr;
     bits_ = nullptr;
     lastSegments_.clear();
+    repaint_ = false;
 }
 
 void OverlaySet::Sync() {
@@ -479,6 +486,7 @@ void OverlaySet::Sync() {
                    });
     if (sameLayout) return;
 
+    rebuilt_ = true;
     overlays_.clear();
     for (const RECT& m : monitors) {
         auto overlay = std::make_unique<MonitorOverlay>();
@@ -494,10 +502,19 @@ bool OverlaySet::EnsureBandPositions() {
     return recovered;
 }
 
-void OverlaySet::Render(const std::vector<BorderStroke>& strokes) {
-    for (auto& overlay : overlays_) overlay->Render(strokes);
+bool OverlaySet::NeedsRender() const noexcept {
+    return rebuilt_ || std::any_of(overlays_.begin(), overlays_.end(),
+        [](const auto& overlay) { return overlay->NeedsRepaint(); });
 }
 
-void OverlaySet::Destroy() noexcept { overlays_.clear(); }
+void OverlaySet::Render(const std::vector<BorderStroke>& strokes) {
+    for (auto& overlay : overlays_) overlay->Render(strokes);
+    rebuilt_ = false;
+}
+
+void OverlaySet::Destroy() noexcept {
+    overlays_.clear();
+    rebuilt_ = false;
+}
 
 } // namespace windowmark::win

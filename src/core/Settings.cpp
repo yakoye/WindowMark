@@ -549,6 +549,7 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "drag.excluded_apps=" << EncodeList(settings.drag.excludedAppKeys) << "\n\n";
     output << "# Application selections are persistent. Individual-window selections are session-only.\n";
     output << "selection.disabled_apps=" << EncodeList(settings.selection.disabledAppKeys) << "\n";
+    output.close();  // 缓冲区最终写入失败时，也要将保存失败告知调用方。
     return static_cast<bool>(output);
 }
 

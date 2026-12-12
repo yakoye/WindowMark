@@ -1,15 +1,8 @@
 @echo off
-rem Double-click to build the install package (zip) from what is already in build\Release.
-rem
-rem   make_package.bat            test package into dist\test\ (name carries build time + commit)
-rem   make_package.bat -Release   release package dist\WindowMark-v<version>-win64.zip
-rem
-rem rebuild_and_install.bat already does this after every install; use this one only to
-rem package again without reinstalling.
-rem
-rem ASCII only on purpose: cmd.exe reads .bat in the system ANSI code page, so UTF-8
-rem Chinese in here comes out as mojibake and breaks parsing. The Chinese output comes
-rem from make-package.ps1 instead, which is why chcp switches the console to UTF-8 first.
+rem Package the portable EXE built by build.bat in build/current.
+rem Override using WINDOWMARK_BUILD_DIR or -BuildDir.
+rem No arguments: dist/test. Use -Release for dist/vVERSION and both archives.
+rem ASCII only for cmd.exe.
 
 setlocal
 cd /d "%~dp0"

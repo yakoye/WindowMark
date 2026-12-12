@@ -60,11 +60,20 @@ check(all(digest(cache/n) == digest(build/n) for n in names), '缺失和损坏�
 conf = app/'settings.conf'
 text = conf.read_text(encoding='utf-8')
 assert 'ime_guard.show_hints=true' in text
-conf.write_text(text.replace('ime_guard.show_hints=true', 'ime_guard.show_hints=false'), encoding='utf-8')
+conf.write_text(text.replace('ime_guard.show_hints=true', 'ime_guard.show_hints=false') +
+                '\n# 用户备注\nfuture.option=保留\n', encoding='utf-8')
+original = conf.read_bytes()
 moved = evidence/'搬迁后'
 app.rename(moved)
 run(moved)
 check('ime_guard.show_hints=false' in (moved/'settings.conf').read_text(encoding='utf-8'), '搬迁后保留用户设置')
+check((moved/'settings.conf').read_bytes() == original, '自检不改写已有配置、注释和未知选项')
+invalid = evidence/'配置路径被占用'
+invalid.mkdir()
+shutil.copy2(exe, invalid/'WindowMark.exe')
+(invalid/'settings.conf').mkdir()
+run(invalid, 9)
+check((invalid/'settings.conf').is_dir(), '自检拒绝占用配置路径的目录')
 blocked = evidence/'缓存目录不可创建'
 blocked.mkdir()
 shutil.copy2(exe, blocked/'WindowMark.exe')

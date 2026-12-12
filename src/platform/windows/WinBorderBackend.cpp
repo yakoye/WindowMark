@@ -233,13 +233,14 @@ void WinBorderBackend::HealthTick() {
 
     // 桌面静着的时候 Redraw 不会被调用，那条 500ms 的检查也就不跑。看门狗这一问补上：
     // 没有任何窗口事件的几分钟里画布照样可能被挤下去。
-    if (!suspended_ && overlays_.EnsureBandPositions()) {
-        PinDiag(L"看门狗：边框画布被挤到普通窗口下面了，已提回置顶层");
-        lastStrokes_.clear();
-        Redraw();
+    if (!suspended_) {
+        overlays_.Sync();
+        if (overlays_.EnsureBandPositions()) {
+            PinDiag(L"看门狗：边框画布被挤到普通窗口下面了，已提回置顶层");
+        }
+        if (overlays_.NeedsRender()) Redraw();
+        return;
     }
-
-    if (!suspended_) return;
 
     // 挂起只有一个正当理由：锁屏。锁屏时输入桌面是安全桌面（Winlogon），普通用户进程打不开
     // 它；桌面能打开就说明人已经回到自己的桌面了，而解除挂起的那条会话事件没收到。
@@ -303,9 +304,7 @@ void WinBorderBackend::UpdateSettings(const Settings& settings) {
     settings_ = settings;
     shadowInsets_ = ParseShadowInsets(settings.tracking.shadowInsets);
     treatAsTopmostClasses_ = ToWideList(settings.tracking.treatAsTopmostClasses);
-    // 清掉缓存：颜色或线宽变了而几何没变时，线段矩形可能完全一样，比较会误判成
-    // 「没变」而跳过渲染。
-    lastStrokes_.clear();
+    // BorderStroke 已比较颜色和线宽。保留上一帧，才能识别从有边框变为空的情况。
     snapshotValid_ = false;
     if (started_) Redraw();
 }
@@ -333,10 +332,10 @@ void WinBorderBackend::Redraw(bool fromMove) {
         lastBandCheck_ = nowTick;
         if (overlays_.EnsureBandPositions()) {
             PinDiag(L"边框画布被挤到普通窗口下面了，已提回置顶层");
-            // 提回来之后画布上的像素还在，但保险起见让下一帧整幅重画。
-            lastStrokes_.clear();
+            // 被提升的画布已标记为需要完整重画。
         }
     }
+    if (overlays_.NeedsRender()) snapshotValid_ = false;
     if (trace) {
         g_trace.sync += MsSince(mark);
         mark = Ticks();
@@ -362,7 +361,7 @@ void WinBorderBackend::Redraw(bool fromMove) {
     }
 
     // 和上一帧一模一样就什么都不做：同样的线不必再提交一次。
-    if (strokes == lastStrokes_) {
+    if (!overlays_.NeedsRender() && strokes == lastStrokes_) {
         if (trace) {
             ++g_trace.skipped;
             ReportIfDue();

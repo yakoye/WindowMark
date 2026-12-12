@@ -46,6 +46,7 @@ public:
     [[nodiscard]] const RECT& Bounds() const noexcept { return bounds_; }
     // 确认画布还在「所有普通窗口之上」。沉下去了就提回来并返回 true（调用方记一笔日志）。
     bool EnsureBandPosition();
+    [[nodiscard]] bool NeedsRepaint() const noexcept { return repaint_; }
 
 private:
     void MoveToBandTail();
@@ -59,12 +60,15 @@ private:
     // 上一帧在这块屏上画了哪些段。和这一帧比出增删，就知道脏区该有多大——只画一个
     // 包围盒的话，桌面上任何一个窗口动一下都要重贴大半个屏幕。
     std::vector<BorderStroke> lastSegments_;
+    bool repaint_{};
 };
 
 // 每块显示器一个 overlay，显示器配置变了就重建。
 class OverlaySet {
 public:
+    // 重建后新画布还没有收到任何一帧，不能复用上一套画布的提交记录。
     void Sync();
+    [[nodiscard]] bool NeedsRender() const noexcept;
     // 每块屏各确认一次层级；有任何一块是被提回来的就返回 true。
     bool EnsureBandPositions();
     void Render(const std::vector<BorderStroke>& strokes);
@@ -72,6 +76,7 @@ public:
 
 private:
     std::vector<std::unique_ptr<MonitorOverlay>> overlays_;
+    bool rebuilt_{};
 };
 
 } // namespace windowmark::win

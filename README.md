@@ -1,9 +1,9 @@
-# WindowMark v0.6.10
+# WindowMark v0.6.11
 
-单 EXE 绿色版：下载并运行 `WindowMark.exe` 即可。本版构建标识为 `0.6.10 · d28c227 · 2026-12-12 14:13:00`，也可在「关于」中核对。见[发布验收记录](docs/tests/Release-0.6.10-20261212.md)。交付文件为 `dist/v0.6.10/WindowMark.exe`。
+单 EXE 绿色版：下载并运行 `WindowMark.exe` 即可。点击托盘或主面板的「关于」可核对版本、提交号和构建时间，点击「GitHub 项目主页」可打开[项目仓库](https://github.com/yakoye/WindowMark)。交付文件为 `dist/v0.6.11/WindowMark.exe`。
 已发布的 v0.6.3 和历史归档保留不变。后续正式发布使用 `make-package.ps1 -Release`，只交付一个 EXE，并按项目和版本双目录归档核验。
 
-构建、验收和打包默认共用 `build/current`。如要改目录，运行前设置 `WINDOWMARK_BUILD_DIR`，或向 PowerShell 脚本传入 `-BuildDir`、向验收脚本传入 `--build-dir`。运行 `python -X utf8 tools/test-single-exe.py --exe dist/v0.6.10/WindowMark.exe` 会核对版本和构建内容，并在隔离目录检查绿色版。
+构建、验收和打包默认共用 `build/current`。如要改目录，运行前设置 `WINDOWMARK_BUILD_DIR`，或向 PowerShell 脚本传入 `-BuildDir`、向验收脚本传入 `--build-dir`。运行 `python -X utf8 tools/test-single-exe.py --exe dist/v0.6.11/WindowMark.exe` 会核对版本和构建内容，并在隔离目录检查绿色版。
 
 ## 鼠标控制
 
@@ -104,7 +104,7 @@ full history.
 ## 单 EXE 绿色版
 
 后续用户下载文件统一为 **WindowMark.exe**，GitHub 附件、本机和 NAS 正式归档采用同样格式。
-当前构建版本为 0.6.10，已发布的 v0.6.3 ZIP 保留原样。
+当前构建版本为 0.6.11，已发布的 v0.6.3 ZIP 保留原样。
 
 1. 将 EXE 放到可写文件夹，双击运行；不需要解压配套 tools 或创建 portable.on。
 2. 配置固定保存在旁边的 `settings.conf`，输入法保护数据保存在 `ImeTrayGuard/`。
@@ -876,8 +876,7 @@ install/reinstall-over-running/uninstall cycles.
 
 ## 收款码（可选）
 
-关于框最下面有一行小字「请我喝杯咖啡」，点了弹出收款码窗口。图片**编进 exe**，不是外挂
-文件——发布的是单独一个 exe 的绿色版，外挂图片不成立。
+「关于」窗口的确定按钮旁可显示赞赏入口，点击后打开收款码窗口。图片编入单文件 EXE。
 
 把图片放进 `res/`，重新配置 CMake 即可：
 
@@ -885,7 +884,7 @@ install/reinstall-over-running/uninstall cycles.
 |---|---|
 | `res/donate.png` | 一张合图（两个码并排），单独一个横版框 |
 | `res/donate-wechat.png`、`res/donate-alipay.png` | 两张竖图并排，下面各一个标签 |
-| 都不放 | 关于框里那行脚注不出现，整套功能等于不存在 |
+| 都不放 | 隐藏赞赏入口，保留 GitHub 项目链接 |
 
 配置时会打印 `收款码已编入: xxx.png`。缩放用 WIC 的 Fant 滤波，不会把二维码糊掉。
 
@@ -904,4 +903,4 @@ MIT，见 [LICENSE](LICENSE)。可以自由使用、修改、闭源、商用、�
 
 ## 版本与交付约定
 
-当前版本为 v0.6.10。GitHub 后续用户附件统一为一个 `WindowMark.exe`，完整功能所需组件内置；运行后在程序目录生成配置、数据和缓存。源代码仓库保留 README、CHANGELOG、许可证与测试文档，不再混入用户下载包。正式版本继续按项目和版本归档到本机和 NAS，保留历史并核对 SHA-256。
+当前版本为 v0.6.11。GitHub 后续用户附件统一为一个 `WindowMark.exe`，完整功能所需组件内置；运行后在程序目录生成配置、数据和缓存。源代码仓库保留 README、CHANGELOG、许可证与测试文档，不再混入用户下载包。正式版本继续按项目和版本归档到本机和 NAS，保留历史并核对 SHA-256。
