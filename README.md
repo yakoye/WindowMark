@@ -359,7 +359,7 @@ PowerToys 也进不去。这类窗口请用准星或快捷键。
 
 例如 Recording Options 太高，向下推可露出底部按钮，向上推可找回标题栏。超宽窗口向右推能看右侧，向左推能看左侧。两个方向可单独勾选，均开启时在角落可斜推。
 
-- 停留时间可设 100 至 1500 毫秒。推动灵敏度可设 10% 至 300%，100% 时每个原始相对位移单位对应一个像素，和日常指针速度分开设置。受窗口坐标舍入影响，单步可能有一像素偏差，连续推动时会修正。
+- 停留时间可设 100 至 1500 毫秒。推动灵敏度默认 150%，可设 10% 至 300%，数值越大移窗越快，100% 时每个原始相对位移单位对应一个像素，和日常指针速度分开设置。受窗口坐标舍入影响，单步可能有一像素偏差，连续推动时会修正。
 - 只移动触边位置实际可见的窗口，不要求它在前台。物理边缘是任务栏时，取紧邻任务栏的工作区内的窗口。屏幕相接处留给跨屏移动。窗口大小、焦点和应用内部阅读位置保持不变。
 - 按住鼠标键、窗口最大化或覆盖全屏、窗口属于排除应用时不自动移动。可以在「拖动设置」单独关闭自动移窗。
 - 持续推动要求有相对鼠标位移。有些远程客户端只传绝对坐标，或到达边缘后不再传位移。这种情况请选择「边缘停留」。两种模式不会自动切换。
@@ -754,7 +754,7 @@ drag.edge_mode=dwell
 drag.edge_vertical=true
 drag.edge_horizontal=true
 drag.edge_dwell_ms=250
-drag.edge_sensitivity=100
+drag.edge_sensitivity=150
 # 触发键，多个用 | 分隔，按住任意一个即可。预设：LCtrl RCtrl LAlt RAlt LWin RWin。
 # 留空仅关闭手动拖动，不影响自动移窗。预设之外的虚拟键码也认，设置界面不显示但不会抹掉。
 drag.modifiers=RAlt
@@ -820,6 +820,7 @@ would change one of them needs to be raised first, not decided in passing.
 | `pin.hotkey` | **空** | 全局快捷键先到先得，不主动从别的程序手里抢 |
 | `border.corner_width_extra` | **1** | 圆角模式下整圈的加宽，补抗锯齿吃掉的那部分。只往窗口**外**长，不影响内侧盖多少。往外伸 `reach + extra` = 3px，窗口内仍是 `-offset` = 1px |
 | `drag.enabled` | **false** | 装鼠标钩子这件事得用户自己点头，不默认替他决定 |
+| `drag.edge_sensitivity` | **150** | 持续推动的默认灵敏度为 150%，可在拖动设置中调节。升级保留已有数值。 |
 | `drag.modifiers` | **RAlt** | 左 Alt + 拖动被 Photoshop、IDE、Blender 占着，装在上面会吞掉那些操作；右 Alt 几乎没人用 |
 
 Same rule for the settings dialog's layout numbers in

@@ -258,7 +258,7 @@ struct EdgeSettings {
     bool vertical{true};
     bool horizontal{true};
     int dwellMs{250};
-    int sensitivity{100};
+    int sensitivity{150};
 };
 
 struct DragSettings {

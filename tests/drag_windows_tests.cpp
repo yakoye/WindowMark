@@ -55,7 +55,7 @@ int main() {
     drag.edge.mode = windowmark::EdgeMode::Push;
     CHECK(backend.Apply(drag, receiver));
     CHECK(registered());
-    drag.edge.sensitivity = 150;
+    drag.edge.sensitivity = 175;
     CHECK(backend.Apply(drag, receiver) && registered());
     drag.edge.mode = windowmark::EdgeMode::Dwell;
     CHECK(backend.Apply(drag, receiver) && !registered());

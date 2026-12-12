@@ -605,11 +605,20 @@ void TestDragSettingsRoundTrip() {
     CHECK(fresh.drag.edge.enabled);
     CHECK(fresh.drag.edge.mode == windowmark::EdgeMode::Dwell);
     CHECK(fresh.drag.edge.vertical && fresh.drag.edge.horizontal);
-    CHECK(fresh.drag.edge.dwellMs == 250 && fresh.drag.edge.sensitivity == 100);
+    CHECK(fresh.drag.edge.dwellMs == 250 && fresh.drag.edge.sensitivity == 150);
     CHECK(fresh.drag.excludedAppKeys.empty());
 
     // 存一次读回来，三个字段都不能变——这是发现读写不对称最有效的手段
     const auto path = std::filesystem::temp_directory_path() / "windowmark-drag-test.conf";
+    { std::ofstream out(path); out << "drag.edge_mode=push\n"; }
+    CHECK(Settings::LoadOrCreate(path).drag.edge.sensitivity == 150);
+    for (const int custom : {10, 100, 175, 300}) {
+        { std::ofstream out(path); out << "drag.edge_sensitivity=" << custom << "\n"; }
+        const auto loaded = Settings::LoadOrCreate(path);
+        CHECK(loaded.drag.edge.sensitivity == custom);
+        CHECK(Settings::Save(path, loaded));
+        CHECK(Settings::LoadOrCreate(path).drag.edge.sensitivity == custom);
+    }
     Settings written;
     written.drag.enabled = true;
     written.drag.edge.enabled = false;

@@ -171,7 +171,7 @@ private:
         SetDlgItemInt(hwnd_, kDelayId, edge_.dwellMs, FALSE);
         SetDlgItemInt(hwnd_, kSensitivityId, edge_.sensitivity, FALSE);
         Add(L"STATIC",
-            L"停留模式会一次移到位。持续推动时，把鼠标推到屏幕最外沿，再向外推，停手即停。远程连接若没有相对位移，请选边缘停留。",
+            L"持续推动时，在屏幕最外沿继续向外推，停手即停。\n灵敏度默认 150%，可调 10% 至 300%，数值越大越快。\n远程连接若没有相对位移，请选边缘停留。",
             0, 28, 348, 401, 58, 4322);
 
         Add(L"BUTTON", L"确定", WS_GROUP | WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 416, 84, 28, kOkId);
