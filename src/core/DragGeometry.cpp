@@ -157,6 +157,20 @@ int EdgePush::Take(int pos, int begin, int end) {
     return pixels;
 }
 
+int EdgePush::Step(int actual, int movement, int remaining, std::uint64_t nowMs) {
+    if (!movement || !remaining) return 0;
+    // 目标进程可能把物理坐标舍入到逻辑像素。单次误差不能反复累加到下一帧。
+    // 换方向、停顿或窗口被外部挪走时，重新采用当前的实测坐标。
+    const int error = requested_ - actual;
+    const bool continuing = lastMovement_ && (lastMovement_ > 0) == (movement > 0) &&
+                            nowMs - lastStep_ <= 250 && error >= -1 && error <= 1;
+    const int step = LimitPush(movement + (continuing ? error : 0), remaining);
+    requested_ = actual + step;
+    lastMovement_ = movement;
+    lastStep_ = nowMs;
+    return step;
+}
+
 int LimitPush(int movement, int remaining) {
     return std::clamp(movement, std::min(0, remaining), std::max(0, remaining));
 }

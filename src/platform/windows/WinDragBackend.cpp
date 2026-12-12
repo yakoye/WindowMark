@@ -374,19 +374,22 @@ void WinDragBackend::PollEdge() {
     const POINT probe = point.Probe();
     int dx = RevealOffset(SwapAxes(visible), screenX, workX, probe.y, x);
     int dy = RevealOffset(visible, screen, work, probe.x, y);
-    if (pushing) {
-        dx = LimitPush(stepX, dx);
-        dy = LimitPush(stepY, dy);
-    }
-
     RespectDisplaySeams(screen, pt.x, pt.y, dx, dy, [](int sx, int sy) {
         return MonitorFromPoint({sx, sy}, MONITOR_DEFAULTTONULL) != nullptr;
     });
     if (!dx && !dy) return;
     RECT raw{};
     if (!GetWindowRect(hwnd, &raw) || point.Hit() != hwnd) return;
-    SetWindowPos(hwnd, nullptr, raw.left + dx, raw.top + dy, 0, 0,
-                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
+    if (pushing) {
+        const auto now = GetTickCount64();
+        dx = pushX_.Step(raw.left, stepX, dx, now);
+        dy = pushY_.Step(raw.top, stepY, dy, now);
+        if (!dx && !dy) return;
+    }
+    if (!SetWindowPos(hwnd, nullptr, raw.left + dx, raw.top + dy, 0, 0,
+                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_ASYNCWINDOWPOS)) {
+        ResetMotion();
+    }
 }
 
 void WinDragBackend::RestoreForDrag(POINT cursor) {

@@ -1105,6 +1105,22 @@ void TestContinuousPush() {
     CHECK(LimitPush(12, -10) == 0);
     CHECK(LimitPush(-12, 0) == 0);
 
+    // 7.100 的对话框会将请求的 358 回读成 357、353 回读成 352。
+    EdgePush pixels;
+    int actual = 360;
+    for (int i = 1; i <= 10; ++i) {
+        const int desired = actual + pixels.Step(actual, -1, -180, i * 50);
+        CHECK(desired == 360 - i);
+        actual = desired == 358 || desired == 353 ? desired - 1 : desired;
+    }
+    CHECK(actual == 350);
+    CHECK(pixels.Step(349, 0, -180, 550) == 0);
+    CHECK(pixels.Step(349, -1, -180, 850) == -1);  // 停顿后重新取实测值
+    CHECK(pixels.Step(347, 2, 20, 880) == 2);  // 反向不继承误差
+    CHECK(pixels.Step(350, 2, 20, 900) == 1);
+    CHECK(pixels.Step(350, 8, 2, 930) == 2);  // 修正后仍受余量约束
+    CHECK(pixels.Step(390, 2, 20, 950) == 2);
+
     // 右侧副屏只从 y=600 开始相接。上半段能推窗，下半段留给跨屏。
     const auto beside = [](int px, int py) { return px >= 1920 && py >= 600; };
     int dx = -12, dy = 0;

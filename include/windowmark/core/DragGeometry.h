@@ -72,9 +72,14 @@ class EdgePush {
 public:
     void Add(int pos, int begin, int end, int delta, int percent);
     [[nodiscard]] int Take(int pos, int begin, int end);
+    // 用上一帧请求坐标消化跨 DPI 回读的 1px 舍入差，停手时不会主动补移动。
+    [[nodiscard]] int Step(int actual, int movement, int remaining, std::uint64_t nowMs);
     [[nodiscard]] bool Pending() const { return scaled_ >= 100 || scaled_ <= -100; }
 private:
     std::int64_t scaled_{};
+    int requested_{};
+    int lastMovement_{};
+    std::uint64_t lastStep_{};
 };
 
 [[nodiscard]] int LimitPush(int movement, int remaining);
