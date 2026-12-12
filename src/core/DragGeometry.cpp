@@ -137,6 +137,37 @@ Rect SwapAxes(const Rect& rect) {
     return {rect.top, rect.left, rect.bottom, rect.right};
 }
 
+int AbsolutePush::Direction(int pos, int begin, int end) {
+    // 缩放映射可能差一个像素。正值对应窗口右移或下移。
+    if (pos < begin || pos >= end) return 0;
+    if (pos < begin + 2) return 1;
+    return pos >= end - 2 ? -1 : 0;
+}
+
+void AbsolutePush::Enter(int direction, std::uint64_t now) {
+    if (direction == direction_) return;
+    direction_ = direction;
+    start_ = now;
+    last_ = now + 120;
+    fraction_ = 0;
+}
+
+int AbsolutePush::Tick(int direction, int sensitivity, std::uint64_t now) {
+    // 失去输入、目标阻塞或会话长时间挂起后，不追补历史位移。
+    if (direction != direction_ || now - start_ > 8000 || now > last_ + 750) {
+        *this = {};
+        return 0;
+    }
+    if (!direction_ || now <= last_) return 0;
+    const int ms = static_cast<int>(std::min<std::uint64_t>(now - last_, 64));
+    last_ = now;
+    // 100% 时每秒 400 像素。保留余数，低速时也能移动。
+    fraction_ += ms * std::clamp(sensitivity, 10, 300) * 4;
+    const int step = fraction_ / 1000;
+    fraction_ %= 1000;
+    return direction_ * step;
+}
+
 void EdgePush::Add(int pos, int begin, int end, int delta, int percent) {
     const bool towardStart = pos == begin && delta <= 0;
     const bool towardEnd = pos == end - 1 && delta >= 0;

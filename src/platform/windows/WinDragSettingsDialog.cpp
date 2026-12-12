@@ -3,6 +3,7 @@
 #include "windowmark/core/DragModifiers.h"
 
 #include <algorithm>
+#include <shellscalingapi.h>
 #include <vector>
 
 namespace windowmark::win {
@@ -57,31 +58,14 @@ public:
             return false;
         }
 
-        dpi_ = owner_ ? static_cast<int>(GetDpiForWindow(owner_)) : 96;
-        if (dpi_ <= 0) dpi_ = 96;
-
-        RECT bounds{0, 0, S(kWidth), S(kHeight)};
-        AdjustWindowRectEx(&bounds, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE,
-                           WS_EX_DLGMODALFRAME);
-        const int outerW = bounds.right - bounds.left;
-        const int outerH = bounds.bottom - bounds.top;
-
         POINT cursor{};
         GetCursorPos(&cursor);
-        int x = cursor.x - outerW / 2;
-        int y = cursor.y - outerH - S(12);
-        MONITORINFO monitor{};
-        monitor.cbSize = sizeof(monitor);
-        if (GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor)) {
-            const auto& work = monitor.rcWork;
-            x = std::clamp<int>(x, work.left, std::max(work.left, work.right - outerW));
-            y = std::clamp<int>(y, work.top, std::max(work.top, work.bottom - outerH));
-        }
-
+        const RECT bounds = Bounds(cursor, true);
         hwnd_ = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, kDragSettingsClass,
                                 L"WindowMark - 拖动设置",
-                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, outerW,
-                                outerH, owner_, nullptr, GetModuleHandleW(nullptr), this);
+                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, bounds.left, bounds.top,
+                                bounds.right - bounds.left, bounds.bottom - bounds.top,
+                                owner_, nullptr, GetModuleHandleW(nullptr), this);
         if (!hwnd_) return false;
 
         font_ = CreateUiFont(dpi_);
@@ -112,12 +96,57 @@ public:
 private:
     int S(int value) const { return MulDiv(value, dpi_, 96); }
 
+    // 非客户区由系统按显示器 DPI 绘制。客户区按可用尺寸等比缩小，保留底部按钮。
+    RECT Bounds(POINT anchor, bool opening) {
+        const auto monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        GetMonitorInfoW(monitor, &info);
+        const RECT& work = info.rcWork;
+        UINT dx = 96, dy = 96;
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dx, &dy);
+        RECT frame{};
+        AdjustWindowRectExForDpi(&frame, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                                FALSE, WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, dx);
+        const int extraW = frame.right - frame.left;
+        const int extraH = frame.bottom - frame.top;
+        const int maxW = work.right - work.left - extraW;
+        const int maxH = work.bottom - work.top - extraH;
+        dpi_ = std::max(1, std::min({static_cast<int>(dx), maxW * 96 / kWidth, maxH * 96 / kHeight}));
+        const int width = S(kWidth) + extraW;
+        const int height = S(kHeight) + extraH;
+        const int x = opening ? anchor.x - width / 2 : anchor.x;
+        const int y = opening ? anchor.y - height - S(12) : anchor.y;
+        const int left = std::clamp<int>(x, work.left, std::max(work.left, work.right - width));
+        const int top = std::clamp<int>(y, work.top, std::max(work.top, work.bottom - height));
+        return {left, top, left + width, top + height};
+    }
+
+    void Relayout(POINT anchor) {
+        if (layoutBusy_ || controls_.empty()) return;
+        layoutBusy_ = true;
+        const auto bounds = Bounds(anchor, false);
+        SetWindowPos(hwnd_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+                     bounds.bottom - bounds.top, SWP_NOACTIVATE | SWP_NOZORDER);
+        const auto next = CreateUiFont(dpi_);
+        for (const auto& c : controls_) {
+            MoveWindow(c.window, S(c.x), S(c.y), S(c.w), S(c.h), TRUE);
+            if (next) SendMessageW(c.window, WM_SETFONT, reinterpret_cast<WPARAM>(next), TRUE);
+        }
+        if (next) {
+            if (font_) DeleteObject(font_);
+            font_ = next;
+        }
+        layoutBusy_ = false;
+    }
+
     HWND Add(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w,
              int h, int id) {
         HWND control = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, S(x),
                                        S(y), S(w), S(h), hwnd_,
                                        reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                                        GetModuleHandleW(nullptr), nullptr);
+        if (control) controls_.push_back({control, x, y, w, h});
         if (control && font_) {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
         }
@@ -171,7 +200,7 @@ private:
         SetDlgItemInt(hwnd_, kDelayId, edge_.dwellMs, FALSE);
         SetDlgItemInt(hwnd_, kSensitivityId, edge_.sensitivity, FALSE);
         Add(L"STATIC",
-            L"持续推动时，在屏幕最外沿继续向外推，停手即停。\n灵敏度默认 150%，可调 10% 至 300%，数值越大越快。\n远程连接若没有相对位移，请选边缘停留。",
+            L"鼠标推到屏幕最外沿后继续向外推，停手即停。\n灵敏度默认 150%，可调 10% 至 300%，数值越大越快。\nToDesk 等绝对坐标输入：抵边持续移动，离边即停。",
             0, 28, 348, 401, 58, 4322);
 
         Add(L"BUTTON", L"确定", WS_GROUP | WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 416, 84, 28, kOkId);
@@ -240,6 +269,18 @@ private:
 
     LRESULT Handle(UINT msg, WPARAM wParam, LPARAM lParam) {
         switch (msg) {
+        case WM_DPICHANGED: {
+            const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
+            Relayout({suggested.left, suggested.top});
+            return 0;
+        }
+        case WM_DISPLAYCHANGE:
+        case WM_SETTINGCHANGE:
+        case WM_EXITSIZEMOVE: {
+            RECT r{};
+            if (GetWindowRect(hwnd_, &r)) Relayout({r.left, r.top});
+            break;
+        }
         case WM_COMMAND:
             switch (LOWORD(wParam)) {
             case kEdgeRevealId:
@@ -294,6 +335,9 @@ private:
     HWND hwnd_{};
     HFONT font_{};
     int dpi_{96};
+    struct Control { HWND window; int x, y, w, h; };
+    std::vector<Control> controls_;
+    bool layoutBusy_{};
     bool accepted_{false};
 };
 

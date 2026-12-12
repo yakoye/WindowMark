@@ -1384,6 +1384,30 @@ void TestDragGeometry() {
         CHECK(visible.Sample(7, monitor, work, -800, 360, 1950) == top);
     }
 
+    // ToDesk 输入的是绝对位置。重复抵边不重置时间，离开或过期立即停止。
+    {
+        using windowmark::AbsolutePush;
+        CHECK(AbsolutePush::Direction(-1920, -1920, 0) == 1);
+        CHECK(AbsolutePush::Direction(-2, -1920, 0) == -1);
+        CHECK(AbsolutePush::Direction(-3, -1920, 0) == 0);
+        CHECK(AbsolutePush::Direction(0, -1920, 0) == 0);
+        AbsolutePush push;
+        push.Enter(-1, 1000);
+        push.Enter(-1, 1080);
+        CHECK(push.Tick(-1, 150, 1119) == 0);
+        CHECK(push.Tick(-1, 150, 1140) == -12);
+        CHECK(push.Tick(-1, 150, 1160) == -12);
+        CHECK(push.Tick(0, 150, 1170) == 0 && !push.Active());
+        CHECK(push.Tick(-1, 150, 1250) == 0);
+        push.Enter(1, 1300);
+        CHECK(push.Tick(1, 10, 1430) == 0);
+        CHECK(push.Tick(1, 10, 1445) == 1);
+        CHECK(push.Tick(1, 300, 1465) == 24);
+        CHECK(push.Tick(1, 300, 2400) == 0 && !push.Active());
+        push.Enter(-1, 3000);
+        CHECK(push.Tick(1, 100, 3200) == 0 && !push.Active());
+    }
+
     // --- 居中 ---
 
     // 普通情形：尺寸不变，四周留白相等

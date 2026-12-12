@@ -1,5 +1,7 @@
 """单 EXE 离屏验收：不启动托盘、不附加 Explorer，不改变正在运行的实例。"""
 from pathlib import Path
+import argparse
+import re
 import hashlib
 import os
 import shutil
@@ -7,11 +9,26 @@ import subprocess
 import time
 
 root = Path(__file__).resolve().parents[1]
-build = root / 'build/Release'
-evidence = root / 'build/evidence' / ('single-exe-' + time.strftime('%Y%m%d-%H%M%S'))
+parser = argparse.ArgumentParser()
+parser.add_argument('--build-dir', default=os.getenv('WINDOWMARK_BUILD_DIR') or 'build/current')
+parser.add_argument('--exe', type=Path, help='核对待发布单文件与当前构建完全一致')
+args = parser.parse_args()
+build = root / args.build_dir / 'Release'
+source = build / 'WindowMark.exe'
+exe = args.exe.resolve() if args.exe else source
+identity = (root / 'src/shared/AppIdentity.h').read_text(encoding='utf8')
+version = re.search(r'kProductVersion\[\]\s*=\s*L"([^"]+)"', identity)[1]
+actual = subprocess.check_output(
+    ['powershell.exe', '-NoProfile', '-Command',
+     '(Get-Item -LiteralPath $env:WM_TEST_EXE).VersionInfo.ProductVersion'],
+    env={**os.environ, 'WM_TEST_EXE': str(exe)}, text=True).strip()
+if version != actual or source.read_bytes() != exe.read_bytes():
+    raise SystemExit(f'版本或内容不一致，要求 {version}，实际 {actual}，构建目录 {build}')
+print(version, exe, hashlib.sha256(exe.read_bytes()).hexdigest())
+evidence = root / 'build/evidence' / ('single-exe-' + time.strftime('%Y%m%d-%H%M%S') + '-' + str(os.getpid()))
 app = evidence / '中文 空格目录'
 app.mkdir(parents=True)
-shutil.copy2(build/'WindowMark.exe', app/'WindowMark.exe')
+shutil.copy2(exe, app/'WindowMark.exe')
 env = os.environ.copy()
 env['LOCALAPPDATA'] = str(evidence/'不应写入 AppData')
 env['APPDATA'] = str(evidence/'不应写入 Roaming')
@@ -50,7 +67,7 @@ run(moved)
 check('ime_guard.show_hints=false' in (moved/'settings.conf').read_text(encoding='utf-8'), '搬迁后保留用户设置')
 blocked = evidence/'缓存目录不可创建'
 blocked.mkdir()
-shutil.copy2(build/'WindowMark.exe', blocked/'WindowMark.exe')
+shutil.copy2(exe, blocked/'WindowMark.exe')
 (blocked/'.runtime').write_text('阻止创建缓存目录',encoding='utf-8')
 run(blocked, 7)
 check(not (blocked/'settings.conf').exists(), '准备失败不伪装为成功')

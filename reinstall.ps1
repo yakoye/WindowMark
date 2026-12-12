@@ -10,13 +10,15 @@
 # 时，已存在的 settings.conf 会覆盖掉新默认值，看不到效果。加 -Fresh 才能验证默认值。
 param(
     [switch]$Fresh,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [string]$BuildDir = $env:WINDOWMARK_BUILD_DIR
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-$release = Join-Path $PSScriptRoot 'build\Release'
+if (!$BuildDir) { $BuildDir = 'build/current' }
+$release = Join-Path $BuildDir 'Release'
 # 安装和卸载都是 WindowMark.exe 自己的模式（--install / --uninstall），没有单独的
 # 安装程序 exe 了：发布包顶层只有一个 exe。
 $setup = Join-Path $release 'WindowMark.exe'
@@ -73,9 +75,9 @@ if (-not $NoBuild) {
         }
     }
 
-    cmake -S . -B build | Out-Null
+    cmake -S . -B $BuildDir -A x64 | Out-Null
     # 只把 error/warning 打出来，成功时保持安静
-    $log = cmake --build build --config Release --parallel 2>&1
+    $log = cmake --build $BuildDir --config Release --parallel 2>&1
     $problems = $log | Select-String -Pattern ' error |: error|: warning| warning '
     if ($problems) {
         $problems | ForEach-Object { Write-Host $_ -ForegroundColor Red }
@@ -201,7 +203,7 @@ if ($proc) {
 
 # 「我装的到底是不是刚编的那个」—— 直接把答案打出来，不用去开关于框
 $installed = Join-Path $env:LOCALAPPDATA 'Programs\WindowMark\WindowMark.exe'
-$stampFile = Join-Path $PSScriptRoot 'build\generated\BuildStamp.h'
+$stampFile = Join-Path $BuildDir 'generated/BuildStamp.h'
 if (Test-Path $stampFile) {
     $m = Select-String -Path $stampFile -Pattern 'L"([^"]+)"'
     if ($m) { Write-Host ("构建时间: {0}" -f $m.Matches[0].Groups[1].Value) }
@@ -241,7 +243,7 @@ if (Test-Path $settings) {
 # 每次编译安装都留一个安装包：拿到别的机器上装、回头对比哪一版有问题，都用得上。
 # 程序已经装好了，打包失败也要大声报出来，不能悄悄跳过。
 Step '生成安装包'
-& (Join-Path $PSScriptRoot 'make-package.ps1')
+& (Join-Path $PSScriptRoot 'make-package.ps1') -BuildDir $BuildDir
 if ($LASTEXITCODE -ne 0) {
     Write-Host '安装包没有生成（程序本身已经装好了）。' -ForegroundColor Red
     exit 1

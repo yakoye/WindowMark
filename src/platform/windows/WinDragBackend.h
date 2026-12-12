@@ -55,6 +55,8 @@ private:
     EdgeSettings edge_{};
     EdgeHover hoverX_{}, hoverY_{};
     EdgePush pushX_{}, pushY_{};
+    AbsolutePush absoluteX_{}, absoluteY_{};
+    bool absoluteInput_{};
     HWND pushTarget_{};
     HMONITOR pushMonitor_{};
     bool rawRegistered_{};

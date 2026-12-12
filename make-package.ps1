@@ -1,5 +1,5 @@
 ﻿# 单 EXE 绿色版交付；开发文档和测试工具不进入用户附件。
-param([switch]$Release, [switch]$Candidate, [switch]$Force)
+param([switch]$Release, [switch]$Candidate, [switch]$Force, [string]$BuildDir = $env:WINDOWMARK_BUILD_DIR)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if ($Release -and $Candidate) { throw 'Release 与 Candidate 不可同时使用' }
@@ -7,7 +7,8 @@ $identity = Get-Content src/shared/AppIdentity.h -Raw -Encoding UTF8
 if ($identity -notmatch 'kProductVersion\[\]\s*=\s*L"([^"]+)"') { throw '无法读取版本号' }
 $version = $Matches[1]
 if ($Release -and $version.Contains('-')) { throw '候选版本不能正式发布' }
-$source = Join-Path $PSScriptRoot 'build/Release/WindowMark.exe'
+if (!$BuildDir) { $BuildDir = 'build/current' }
+$source = Join-Path $BuildDir 'Release/WindowMark.exe'
 if (!(Test-Path $source)) { throw '请先构建 Release' }
 if ((Get-Item $source).VersionInfo.ProductVersion -ne $version) { throw '构建版本与源码不一致' }
 if ($Release) { $directory = Join-Path $PSScriptRoot "dist/v$version" }

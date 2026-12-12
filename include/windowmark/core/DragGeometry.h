@@ -67,6 +67,20 @@ private:
 // 交换坐标轴后，左右沿与上下沿使用完全相同的越界规则。
 [[nodiscard]] Rect SwapAxes(const Rect& rect);
 
+// 绝对坐标设备没有越过边界的位移。到边后短暂确认，再按时间平移。
+class AbsolutePush {
+public:
+    [[nodiscard]] static int Direction(int pos, int begin, int end);
+    void Enter(int direction, std::uint64_t now);
+    [[nodiscard]] int Tick(int direction, int sensitivity, std::uint64_t now);
+    [[nodiscard]] bool Active() const { return direction_ != 0; }
+private:
+    int direction_{};
+    int fraction_{};
+    std::uint64_t start_{};
+    std::uint64_t last_{};
+};
+
 // 原始相对位移按百分比换算，保留不足一像素的余数。每帧合并同轴输入。
 class EdgePush {
 public:

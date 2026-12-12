@@ -98,6 +98,13 @@ bool WinDragBackend::Apply(const DragSettings& settings, HWND receiver) {
 }
 
 void WinDragBackend::ResetMotion() noexcept {
+    if (edge_.mode == EdgeMode::Push && edgeTimer_) {
+        KillTimer(nullptr, edgeTimer_);
+        edgeTimer_ = 0;
+    }
+    absoluteInput_ = false;
+    absoluteX_ = {};
+    absoluteY_ = {};
     hoverX_ = {};
     hoverY_ = {};
     pushX_ = {};
@@ -299,12 +306,12 @@ void WinDragBackend::OnRawMouse(HRAWINPUT input) {
 }
 
 void WinDragBackend::QueuePush(const RAWMOUSE& mouse) {
-    // 不推算绝对坐标输入。普通移动和滚轮照常交给原应用。
-    if (dragging_ || (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) || mouse.usButtonFlags) {
+    const bool absolute = (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0;
+    if (dragging_ || mouse.usButtonFlags) {
         ResetMotion();
         return;
     }
-    if (!mouse.lLastX && !mouse.lLastY) return;
+    if (!absolute && !mouse.lLastX && !mouse.lLastY) return;
     EdgePoint point;
     if (!point.Read()) {
         ResetMotion();
@@ -312,18 +319,29 @@ void WinDragBackend::QueuePush(const RAWMOUSE& mouse) {
     }
     const auto& r = point.screen;
     const auto& p = point.pt;
-    const bool atX = edge_.horizontal && (p.x == r.left || p.x == r.right - 1);
-    const bool atY = edge_.vertical && (p.y == r.top || p.y == r.bottom - 1);
+    const int ax = edge_.horizontal ? AbsolutePush::Direction(p.x, r.left, r.right) : 0;
+    const int ay = edge_.vertical ? AbsolutePush::Direction(p.y, r.top, r.bottom) : 0;
+    const bool atX = absolute ? ax != 0 : edge_.horizontal && (p.x == r.left || p.x == r.right - 1);
+    const bool atY = absolute ? ay != 0 : edge_.vertical && (p.y == r.top || p.y == r.bottom - 1);
     if ((!atX && !atY) || MouseHeld()) {
         ResetMotion();
         return;
     }
     const HWND target = point.Hit();
-    if (!target || target != pushTarget_ || point.monitor != pushMonitor_) {
+    if (!target || target != pushTarget_ || point.monitor != pushMonitor_ || absolute != absoluteInput_) {
         ResetMotion();
         if (!target) return;
         pushTarget_ = target;
         pushMonitor_ = point.monitor;
+    }
+    if (absolute) {
+        absoluteInput_ = true;
+        const auto now = GetTickCount64();
+        absoluteX_.Enter(ax, now);
+        absoluteY_.Enter(ay, now);
+        if (!edgeTimer_) edgeTimer_ = SetTimer(nullptr, 0, 16, &WinDragBackend::EdgeTimerProc);
+        if (!edgeTimer_) ResetMotion();
+        return;
     }
     if (edge_.horizontal) pushX_.Add(p.x, r.left, r.right, mouse.lLastX, edge_.sensitivity);
     if (edge_.vertical) pushY_.Add(p.y, r.top, r.bottom, mouse.lLastY, edge_.sensitivity);
@@ -336,7 +354,7 @@ void WinDragBackend::QueuePush(const RAWMOUSE& mouse) {
 
 void WinDragBackend::PollEdge() {
     const bool pushing = edge_.mode == EdgeMode::Push;
-    if (pushing && edgeTimer_) {
+    if (pushing && !absoluteInput_ && edgeTimer_) {
         KillTimer(nullptr, edgeTimer_);
         edgeTimer_ = 0;
     }
@@ -359,8 +377,18 @@ void WinDragBackend::PollEdge() {
             return;
         }
         hwnd = pushTarget_;
-        stepX = pushX_.Take(pt.x, screen.left, screen.right);
-        stepY = pushY_.Take(pt.y, screen.top, screen.bottom);
+        if (absoluteInput_) {
+            const auto now = GetTickCount64();
+            stepX = absoluteX_.Tick(AbsolutePush::Direction(pt.x, screen.left, screen.right),
+                                    edge_.sensitivity, now);
+            stepY = absoluteY_.Tick(AbsolutePush::Direction(pt.y, screen.top, screen.bottom),
+                                    edge_.sensitivity, now);
+            if (!absoluteX_.Active() && !absoluteY_.Active()) ResetMotion();
+            if (!stepX && !stepY) return;
+        } else {
+            stepX = pushX_.Take(pt.x, screen.left, screen.right);
+            stepY = pushY_.Take(pt.y, screen.top, screen.bottom);
+        }
         x = Direction(stepX);
         y = Direction(stepY);
     } else {
@@ -376,7 +404,10 @@ void WinDragBackend::PollEdge() {
     }
     if ((x == RevealEdge::None && y == RevealEdge::None) || !hwnd ||
         IsZoomed(hwnd) || !CanDrag(hwnd) ||
-        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != point.monitor) return;
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != point.monitor) {
+        if (absoluteInput_) ResetMotion();
+        return;
+    }
 
     const Rect visible = ExtendedFrame(hwnd);
     const POINT probe = point.Probe();
@@ -385,9 +416,11 @@ void WinDragBackend::PollEdge() {
     RespectDisplaySeams(screen, pt.x, pt.y, dx, dy, [](int sx, int sy) {
         return MonitorFromPoint({sx, sy}, MONITOR_DEFAULTTONULL) != nullptr;
     });
-    if (!dx && !dy) return;
     RECT raw{};
-    if (!GetWindowRect(hwnd, &raw) || point.Hit() != hwnd) return;
+    if ((!dx && !dy) || !GetWindowRect(hwnd, &raw) || point.Hit() != hwnd) {
+        if (absoluteInput_) ResetMotion();
+        return;
+    }
     if (pushing) {
         const auto now = GetTickCount64();
         dx = pushX_.Step(raw.left, stepX, dx, now);
