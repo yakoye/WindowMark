@@ -1,5 +1,7 @@
 #pragma once
 
+#include "windowmark/core/Settings.h"
+
 #include <windows.h>
 
 #include <string>
@@ -14,7 +16,7 @@ class WinDragSettingsDialog {
 public:
     // 用户按下确定时返回 true，modifiers 被改写成新的规范形式（"RAlt|LWin"）。
     // 取消则原样不动。
-    static bool ShowModal(HWND owner, std::string& modifiers, bool& edgeReveal);
+    static bool ShowModal(HWND owner, std::string& modifiers, EdgeSettings& edge);
 };
 
 } // namespace windowmark::win

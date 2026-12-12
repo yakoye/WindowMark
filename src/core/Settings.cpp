@@ -344,7 +344,19 @@ Settings Settings::LoadOrCreate(const std::filesystem::path& filePath) {
         settings.drag.enabled = ParseBool(it->second, settings.drag.enabled);
     }
     if (const auto it = values.find("drag.edge_reveal"); it != values.end()) {
-        settings.drag.edgeReveal = ParseBool(it->second, settings.drag.edgeReveal);
+        settings.drag.edge.enabled = ParseBool(it->second, settings.drag.edge.enabled);
+    }
+    auto& edge = settings.drag.edge;
+    if (const auto it = values.find("drag.edge_mode"); it != values.end()) {
+        edge.mode = it->second == "push" ? EdgeMode::Push : EdgeMode::Dwell;
+    }
+    edge.dwellMs = ParseInt(values, "drag.edge_dwell_ms", edge.dwellMs, 100, 1500);
+    edge.sensitivity = ParseInt(values, "drag.edge_sensitivity", edge.sensitivity, 10, 300);
+    if (const auto it = values.find("drag.edge_vertical"); it != values.end()) {
+        edge.vertical = ParseBool(it->second, edge.vertical);
+    }
+    if (const auto it = values.find("drag.edge_horizontal"); it != values.end()) {
+        edge.horizontal = ParseBool(it->second, edge.horizontal);
     }
     if (const auto it = values.find("drag.modifiers"); it != values.end()) {
         settings.drag.modifiers = it->second;
@@ -523,8 +535,14 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "# 勾选 Win 键会让程序额外安装一个键盘钩子，用来吞掉抬起时的开始菜单。\n";
     output << "# 只用 Alt / Ctrl 时不会安装。\n";
     output << "drag.enabled=" << (settings.drag.enabled ? "true" : "false") << "\n";
-    output << "# 光标靠近上下边缘时，移出被挡住的部分。仅启用窗口拖动后生效。\n";
-    output << "drag.edge_reveal=" << (settings.drag.edgeReveal ? "true" : "false") << "\n";
+    output << "# 自动移窗仅在窗口拖动开启时生效。dwell 为边缘停留，push 为持续推动。\n";
+    output << "drag.edge_reveal=" << (settings.drag.edge.enabled ? "true" : "false") << "\n";
+    const auto& edge = settings.drag.edge;
+    output << "drag.edge_mode=" << (edge.mode == EdgeMode::Push ? "push" : "dwell") << "\n";
+    output << "drag.edge_vertical=" << (edge.vertical ? "true" : "false") << "\n";
+    output << "drag.edge_horizontal=" << (edge.horizontal ? "true" : "false") << "\n";
+    output << "drag.edge_dwell_ms=" << edge.dwellMs << "\n";
+    output << "drag.edge_sensitivity=" << edge.sensitivity << "\n";
     output << "drag.modifiers=" << settings.drag.modifiers << "\n";
     output << "# 不参与拖动的应用。和 border.excluded_apps 分开：有些程序自己就用\n";
     output << "# Alt+拖动（Photoshop 等）。用「窗口拖动 -> 排除应用」勾选。\n";

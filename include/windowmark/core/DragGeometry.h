@@ -50,7 +50,7 @@ enum class RevealEdge { None, Top, Bottom };
 class EdgeHover {
 public:
     [[nodiscard]] RevealEdge Sample(WindowId window, const Rect& monitor, const Rect& work,
-                                    int x, int y, std::uint64_t nowMs);
+                                    int x, int y, std::uint64_t nowMs, int dwellMs = 250);
 private:
     WindowId window_{};
     Rect monitor_{};
@@ -63,5 +63,30 @@ private:
 // 按可见边界计算位移，保留原始窗口的不可见边框和尺寸。
 [[nodiscard]] int RevealOffset(const Rect& visible, const Rect& monitor, const Rect& work,
                                int cursorX, RevealEdge edge);
+
+// 交换坐标轴后，左右沿与上下沿使用完全相同的越界规则。
+[[nodiscard]] Rect SwapAxes(const Rect& rect);
+
+// 原始相对位移按百分比换算，保留不足一像素的余数。每帧合并同轴输入。
+class EdgePush {
+public:
+    void Add(int pos, int begin, int end, int delta, int percent);
+    [[nodiscard]] int Take(int pos, int begin, int end);
+    [[nodiscard]] bool Pending() const { return scaled_ >= 100 || scaled_ <= -100; }
+private:
+    std::int64_t scaled_{};
+};
+
+[[nodiscard]] int LimitPush(int movement, int remaining);
+
+// 只在指针所在的行、列往外探一个像素。错位屏幕相接的部分让出跨屏通道。
+template<class HasDisplay>
+void RespectDisplaySeams(const Rect& screen, int x, int y, int& dx, int& dy, HasDisplay hasDisplay) {
+    const int outsideX = dx > 0 ? screen.left - 1 : screen.right;
+    const int outsideY = dy > 0 ? screen.top - 1 : screen.bottom;
+    if (dx && hasDisplay(outsideX, y)) dx = 0;
+    if (dy && hasDisplay(x, outsideY)) dy = 0;
+    if (dx && dy && hasDisplay(outsideX, outsideY)) dx = dy = 0;
+}
 
 } // namespace windowmark

@@ -602,21 +602,31 @@ void TestDragSettingsRoundTrip() {
     const Settings fresh;
     CHECK(!fresh.drag.enabled);
     CHECK(fresh.drag.modifiers == "RAlt");
-    CHECK(fresh.drag.edgeReveal);
+    CHECK(fresh.drag.edge.enabled);
+    CHECK(fresh.drag.edge.mode == windowmark::EdgeMode::Dwell);
+    CHECK(fresh.drag.edge.vertical && fresh.drag.edge.horizontal);
+    CHECK(fresh.drag.edge.dwellMs == 250 && fresh.drag.edge.sensitivity == 100);
     CHECK(fresh.drag.excludedAppKeys.empty());
 
     // 存一次读回来，三个字段都不能变——这是发现读写不对称最有效的手段
     const auto path = std::filesystem::temp_directory_path() / "windowmark-drag-test.conf";
     Settings written;
     written.drag.enabled = true;
-    written.drag.edgeReveal = false;
+    written.drag.edge.enabled = false;
+    written.drag.edge.mode = windowmark::EdgeMode::Push;
+    written.drag.edge.dwellMs = 600;
+    written.drag.edge.sensitivity = 85;
+    written.drag.edge.horizontal = false;
     written.drag.modifiers = "RAlt|LWin";
     written.drag.excludedAppKeys = {"c:/apps/photoshop.exe", "c:/apps/gimp.exe"};
     CHECK(Settings::Save(path, written));
 
     const Settings read = Settings::LoadOrCreate(path);
     CHECK(read.drag.enabled);
-    CHECK(!read.drag.edgeReveal);
+    CHECK(!read.drag.edge.enabled);
+    CHECK(read.drag.edge.mode == windowmark::EdgeMode::Push);
+    CHECK(read.drag.edge.dwellMs == 600 && read.drag.edge.sensitivity == 85);
+    CHECK(read.drag.edge.vertical && !read.drag.edge.horizontal);
     CHECK(read.drag.modifiers == "RAlt|LWin");
     CHECK(read.drag.excludedAppKeys.size() == 2);
     // 读回来是排好序的：EncodeList 会排序去重，这样配置文件不会因为勾选顺序不同
@@ -1070,6 +1080,87 @@ void TestPreviewStack() {
         CHECK(near(out.title.bottom, 1000.0F - depth - 7.0F));
         CHECK(near(out.thumbnail.bottom, out.title.top - 10.0F));
     }
+}
+
+void TestContinuousPush() {
+    using namespace windowmark;
+    EdgePush x, y;
+    const Rect screen{0, 0, 1920, 1080};
+    const Rect work{0, 0, 1920, 1040};
+    const Rect over{1700, 800, 2050, 1090};
+    const auto right = RevealOffset(SwapAxes(over), SwapAxes(screen), SwapAxes(work), 900,
+                                    RevealEdge::Bottom);
+    const auto down = RevealOffset(over, screen, work, 1919, RevealEdge::Bottom);
+    CHECK(right == -130 && down == -50);
+    x.Add(1918, 0, 1920, 12, 100);
+    CHECK(!x.Pending());
+    x.Add(1919, 0, 1920, 12, 100);
+    y.Add(1079, 0, 1080, 15, 100);
+    CHECK(LimitPush(x.Take(1919, 0, 1920), right) == -12);
+    CHECK(LimitPush(y.Take(1079, 0, 1080), down) == -15);
+    CHECK(!x.Pending() && !y.Pending());
+    CHECK(x.Take(1919, 0, 1920) == 0);  // 停手不漂移
+    CHECK(LimitPush(-100, -5) == -5);
+    CHECK(LimitPush(8, 3) == 3);
+    CHECK(LimitPush(12, -10) == 0);
+    CHECK(LimitPush(-12, 0) == 0);
+
+    // 右侧副屏只从 y=600 开始相接。上半段能推窗，下半段留给跨屏。
+    const auto beside = [](int px, int py) { return px >= 1920 && py >= 600; };
+    int dx = -12, dy = 0;
+    RespectDisplaySeams(screen, 1919, 500, dx, dy, beside);
+    CHECK(dx == -12);
+    RespectDisplaySeams(screen, 1919, 800, dx, dy, beside);
+    CHECK(dx == 0);
+    dx = -12;
+    dy = -15;
+    RespectDisplaySeams(screen, 1919, 1079, dx, dy, beside);
+    CHECK(dx == 0 && dy == -15);
+    dx = -12;
+    RespectDisplaySeams(screen, 1919, 1079, dx, dy,
+                        [](int px, int py) { return px == 1920 && py == 1080; });
+    CHECK(dx == 0 && dy == 0);
+    dx = 9;
+    dy = 11;
+    RespectDisplaySeams(screen, 0, 0, dx, dy,
+                        [](int px, int py) { return px < 0 || py < 0; });
+    CHECK(dx == 0 && dy == 0);
+    const Rect left{-35, 10, 200, 500};
+    CHECK(RevealOffset(SwapAxes(left), SwapAxes(screen), SwapAxes(work), 200, RevealEdge::Top) == 35);
+
+    // 副屏负坐标，左推、上推、反向取消和离开边缘。
+    x.Add(-1920, -1920, 0, -5, 100);
+    y.Add(360, 360, 1440, -15, 100);
+    CHECK(x.Take(-1920, -1920, 0) == 5);
+    CHECK(y.Take(360, 360, 1440) == 15);
+    x.Add(-1920, -1920, 0, -10, 100);
+    x.Add(-1920, -1920, 0, 1, 100);
+    CHECK(!x.Pending());
+    x.Add(-1, -1920, 0, 15, 100);
+    CHECK(x.Take(-2, -1920, 0) == 0);
+
+    // 同一帧的多个报告累加，小数余量跨帧保存，换边清空。
+    x.Add(0, 0, 1920, -1, 50);
+    CHECK(!x.Pending());
+    x.Add(0, 0, 1920, -2, 50);
+    CHECK(x.Take(0, 0, 1920) == 1);
+    x.Add(0, 0, 1920, -1, 50);
+    CHECK(x.Take(0, 0, 1920) == 1);
+    x.Add(0, 0, 1920, -1, 50);
+    x.Add(1919, 0, 1920, 1, 50);
+    x.Add(1919, 0, 1920, 1, 50);
+    CHECK(x.Take(1919, 0, 1920) == -1);
+    y.Add(1079, 0, 1080, 3, 200);
+    y.Add(1079, 0, 1080, 5, 200);
+    CHECK(y.Take(1079, 0, 1080) == -16);
+    y.Add(1079, 0, 1080, 0, 100);
+    CHECK(!y.Pending());
+    EdgeHover hover;
+    const Rect sx = SwapAxes(screen), wx = SwapAxes(work);
+    CHECK(hover.Sample(0, sx, wx, 900, 1300, 0, 600) == RevealEdge::None);
+    CHECK(hover.Sample(7, sx, wx, 900, 1919, 100, 600) == RevealEdge::None);
+    CHECK(hover.Sample(7, sx, wx, 900, 1919, 699, 600) == RevealEdge::None);
+    CHECK(hover.Sample(7, sx, wx, 900, 1919, 700, 600) == RevealEdge::Bottom);
 }
 
 void TestDragGeometry() {
@@ -2619,6 +2710,7 @@ int main() {
     TestDragModifiers();
     TestRoundedRing();
     TestDragGeometry();
+    TestContinuousPush();
     TestMagneticDock();
     TestPreviewStack();
     TestImeGuardSettings();

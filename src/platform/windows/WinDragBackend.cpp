@@ -22,7 +22,7 @@ WinDragBackend* g_instance = nullptr;
 
 WinDragBackend::~WinDragBackend() { Shutdown(); }
 
-void WinDragBackend::Apply(const DragSettings& settings) {
+bool WinDragBackend::Apply(const DragSettings& settings, HWND receiver) {
     modifiers_ = ParseDragModifiers(settings.modifiers);
     excluded_.clear();
     excluded_.reserve(settings.excludedAppKeys.size());
@@ -34,15 +34,22 @@ void WinDragBackend::Apply(const DragSettings& settings) {
     const bool want = settings.enabled && !modifiers_.Empty();
     if (!want) {
         Shutdown();
-        return;
+        return true;
     }
 
-    edgeHover_ = {};
-    if (settings.edgeReveal && !edgeTimer_) {
-        edgeTimer_ = SetTimer(nullptr, 0, 50, &WinDragBackend::EdgeTimerProc);
-    } else if (!settings.edgeReveal && edgeTimer_) {
-        KillTimer(nullptr, edgeTimer_);
-        edgeTimer_ = 0;
+    StopEdges();
+    edge_ = settings.edge;
+    bool ready = true;
+    if (edge_.enabled && (edge_.vertical || edge_.horizontal)) {
+        if (edge_.mode == EdgeMode::Push) {
+            const RAWINPUTDEVICE mouse{1, 2, RIDEV_INPUTSINK, receiver};
+            rawRegistered_ = receiver && RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+            ready = rawRegistered_;
+        } else {
+            edgeTimer_ = SetTimer(nullptr, 0, 50, &WinDragBackend::EdgeTimerProc);
+            ready = edgeTimer_ != 0;
+        }
+        if (!ready) PinDiag(L"自动移窗启动失败，错误 %lu", GetLastError());
     }
 
     // 键盘钩子只为 Win 键而装：Win 键按下再松开、中间什么都没发生时会弹出开始菜单，
@@ -64,7 +71,7 @@ void WinDragBackend::Apply(const DragSettings& settings) {
             PinDiag(L"拖动：键盘钩子%s（配置含 Win 键）",
                     keyboardHook_ != nullptr ? L"已装" : L"装不上");
         }
-        return;
+        return ready;
     }
 
     g_instance = this;
@@ -73,7 +80,7 @@ void WinDragBackend::Apply(const DragSettings& settings) {
     if (mouseHook_ == nullptr) {
         PinDiag(L"拖动：鼠标钩子装不上，错误 %lu", GetLastError());
         Shutdown();
-        return;
+        return false;
     }
     PinDiag(L"拖动：鼠标钩子已装，触发键 %d 个", static_cast<int>(modifiers_.keys.size()));
 
@@ -83,12 +90,32 @@ void WinDragBackend::Apply(const DragSettings& settings) {
         PinDiag(L"拖动：键盘钩子%s（配置含 Win 键）",
                 keyboardHook_ != nullptr ? L"已装" : L"装不上");
     }
+    return ready;
+}
+
+void WinDragBackend::ResetMotion() noexcept {
+    hoverX_ = {};
+    hoverY_ = {};
+    pushX_ = {};
+    pushY_ = {};
+    pushTarget_ = nullptr;
+    pushMonitor_ = nullptr;
+}
+
+void WinDragBackend::StopEdges() noexcept {
+    if (edgeTimer_) KillTimer(nullptr, edgeTimer_);
+    edgeTimer_ = 0;
+    if (rawRegistered_) {
+        const RAWINPUTDEVICE mouse{1, 2, RIDEV_REMOVE, nullptr};
+        if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
+            PinDiag(L"移除原始鼠标输入失败，错误 %lu", GetLastError());
+        rawRegistered_ = false;
+    }
+    ResetMotion();
 }
 
 void WinDragBackend::Shutdown() noexcept {
-    if (edgeTimer_) KillTimer(nullptr, edgeTimer_);
-    edgeTimer_ = 0;
-    edgeHover_ = {};
+    StopEdges();
     if (keyboardHook_ != nullptr) {
         UnhookWindowsHookEx(keyboardHook_);
         keyboardHook_ = nullptr;
@@ -212,51 +239,153 @@ void CALLBACK WinDragBackend::EdgeTimerProc(HWND, UINT, UINT_PTR id, DWORD) {
     if (g_instance && id == g_instance->edgeTimer_) g_instance->PollEdge();
 }
 
-void WinDragBackend::PollEdge() {
-    // 独立于低级鼠标钩子。只有靠近边缘才查窗口，停留足够久才检查进程和几何。
+namespace {
+struct EdgePoint {
     POINT pt{};
-    if (dragging_ || !GetCursorPos(&pt) ||
-        ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
-          GetAsyncKeyState(VK_MBUTTON)) & 0x8000)) {
-        edgeHover_ = {};
-        return;
+    HMONITOR monitor{};
+    Rect screen{}, work{};
+
+    bool Read() {
+        if (!GetCursorPos(&pt)) return false;
+        monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
+        screen = ToCoreRect(info.rcMonitor);
+        work = ToCoreRect(info.rcWork);
+        return work.height() > 0 && work.width() > 0;
     }
-    const HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (!monitor || !GetMonitorInfoW(monitor, &info)) {
-        edgeHover_ = {};
-        return;
+
+    // 指针落在任务栏时，取紧邻任务栏的工作区像素。不能穿过遮挡去拖后面的窗口。
+    POINT Probe() const {
+        return {std::clamp<int>(pt.x, work.left, work.right - 1),
+                std::clamp<int>(pt.y, work.top, work.bottom - 1)};
     }
-    const Rect screen = ToCoreRect(info.rcMonitor);
-    const Rect work = ToCoreRect(info.rcWork);
-    // 副屏对话框可能可见却不在前台。只认实际命中的根窗口，不沿 Z 序向下搜索。
-    // 物理边缘可能是任务栏，此时在同一列、工作区内侧取点。
-    if (work.height() <= 0 || pt.x < work.left || pt.x >= work.right) {
-        edgeHover_ = {};
-        return;
-    }
-    const POINT probe{pt.x, std::clamp<int>(pt.y, work.top, work.bottom - 1)};
-    const auto hitRoot = [&]() -> HWND {
-        const HWND hit = WindowFromPoint(probe);
+
+    HWND Hit() const {
+        const HWND hit = WindowFromPoint(Probe());
         return hit ? GetAncestor(hit, GA_ROOT) : nullptr;
-    };
-    const HWND hwnd = RevealEdgeAt(screen, work, pt.y) == RevealEdge::None ? nullptr : hitRoot();
-    const auto edge = edgeHover_.Sample(reinterpret_cast<WindowId>(hwnd), screen, work,
-                                        pt.x, pt.y, GetTickCount64());
-    if (edge == RevealEdge::None || !hwnd || IsZoomed(hwnd) || !CanDrag(hwnd) ||
-        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != monitor) return;
+    }
+};
+
+bool MouseHeld() {
+    return ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
+             GetAsyncKeyState(VK_MBUTTON) | GetAsyncKeyState(VK_XBUTTON1) |
+             GetAsyncKeyState(VK_XBUTTON2)) & 0x8000) != 0;
+}
+
+RevealEdge Direction(int displacement) {
+    if (displacement == 0) return RevealEdge::None;
+    return displacement > 0 ? RevealEdge::Top : RevealEdge::Bottom;
+}
+} // namespace
+
+void WinDragBackend::OnRawMouse(HRAWINPUT input) {
+    if (!rawRegistered_) return;
+    RAWINPUT raw{};
+    UINT bytes = sizeof(raw);
+    if (GetRawInputData(input, RID_INPUT, &raw, &bytes, sizeof(RAWINPUTHEADER)) == UINT(-1) ||
+        bytes < sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE) || raw.header.dwType != RIM_TYPEMOUSE)
+        return;
+    QueuePush(raw.data.mouse);
+}
+
+void WinDragBackend::QueuePush(const RAWMOUSE& mouse) {
+    // 不推算绝对坐标输入。普通移动和滚轮照常交给原应用。
+    if (dragging_ || (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) || mouse.usButtonFlags) {
+        ResetMotion();
+        return;
+    }
+    if (!mouse.lLastX && !mouse.lLastY) return;
+    EdgePoint point;
+    if (!point.Read()) {
+        ResetMotion();
+        return;
+    }
+    const auto& r = point.screen;
+    const auto& p = point.pt;
+    const bool atX = edge_.horizontal && (p.x == r.left || p.x == r.right - 1);
+    const bool atY = edge_.vertical && (p.y == r.top || p.y == r.bottom - 1);
+    if ((!atX && !atY) || MouseHeld()) {
+        ResetMotion();
+        return;
+    }
+    const HWND target = point.Hit();
+    if (!target || target != pushTarget_ || point.monitor != pushMonitor_) {
+        ResetMotion();
+        if (!target) return;
+        pushTarget_ = target;
+        pushMonitor_ = point.monitor;
+    }
+    if (edge_.horizontal) pushX_.Add(p.x, r.left, r.right, mouse.lLastX, edge_.sensitivity);
+    if (edge_.vertical) pushY_.Add(p.y, r.top, r.bottom, mouse.lLastY, edge_.sensitivity);
+    // 一帧合并多个高频鼠标报告，不在每个报告里查进程、提交跨进程移窗。
+    if (!edgeTimer_ && (pushX_.Pending() || pushY_.Pending())) {
+        edgeTimer_ = SetTimer(nullptr, 0, 10, &WinDragBackend::EdgeTimerProc);
+        if (!edgeTimer_) ResetMotion();
+    }
+}
+
+void WinDragBackend::PollEdge() {
+    const bool pushing = edge_.mode == EdgeMode::Push;
+    if (pushing && edgeTimer_) {
+        KillTimer(nullptr, edgeTimer_);
+        edgeTimer_ = 0;
+    }
+    EdgePoint point;
+    if (dragging_ || MouseHeld() || !point.Read()) {
+        ResetMotion();
+        return;
+    }
+    const auto& screen = point.screen;
+    const auto& work = point.work;
+    const auto& pt = point.pt;
+    const Rect screenX = SwapAxes(screen);
+    const Rect workX = SwapAxes(work);
+    RevealEdge x = RevealEdge::None, y = RevealEdge::None;
+    int stepX = 0, stepY = 0;
+    HWND hwnd{};
+    if (pushing) {
+        if (!pushTarget_ || pushMonitor_ != point.monitor || point.Hit() != pushTarget_) {
+            ResetMotion();
+            return;
+        }
+        hwnd = pushTarget_;
+        stepX = pushX_.Take(pt.x, screen.left, screen.right);
+        stepY = pushY_.Take(pt.y, screen.top, screen.bottom);
+        x = Direction(stepX);
+        y = Direction(stepY);
+    } else {
+        if ((edge_.horizontal && RevealEdgeAt(screenX, workX, pt.x) != RevealEdge::None) ||
+            (edge_.vertical && RevealEdgeAt(screen, work, pt.y) != RevealEdge::None))
+            hwnd = point.Hit();
+        const auto id = reinterpret_cast<WindowId>(hwnd);
+        const auto now = GetTickCount64();
+        if (edge_.horizontal)
+            x = hoverX_.Sample(id, screenX, workX, pt.y, pt.x, now, edge_.dwellMs);
+        if (edge_.vertical)
+            y = hoverY_.Sample(id, screen, work, pt.x, pt.y, now, edge_.dwellMs);
+    }
+    if ((x == RevealEdge::None && y == RevealEdge::None) || !hwnd ||
+        IsZoomed(hwnd) || !CanDrag(hwnd) ||
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != point.monitor) return;
 
     const Rect visible = ExtendedFrame(hwnd);
-    const int dy = RevealOffset(visible, screen, work, pt.x, edge);
-    if (!dy) return;
-    // 竖排多屏时，已显示在相邻屏上的边缘不属于越界。
-    const POINT beyond{pt.x, edge == RevealEdge::Bottom ? visible.bottom - 1 : visible.top};
-    const HMONITOR other = MonitorFromPoint(beyond, MONITOR_DEFAULTTONULL);
-    if (other && other != monitor) return;
+    const POINT probe = point.Probe();
+    int dx = RevealOffset(SwapAxes(visible), screenX, workX, probe.y, x);
+    int dy = RevealOffset(visible, screen, work, probe.x, y);
+    if (pushing) {
+        dx = LimitPush(stepX, dx);
+        dy = LimitPush(stepY, dy);
+    }
+
+    RespectDisplaySeams(screen, pt.x, pt.y, dx, dy, [](int sx, int sy) {
+        return MonitorFromPoint({sx, sy}, MONITOR_DEFAULTTONULL) != nullptr;
+    });
+    if (!dx && !dy) return;
     RECT raw{};
-    if (!GetWindowRect(hwnd, &raw) || hitRoot() != hwnd) return;
-    SetWindowPos(hwnd, nullptr, raw.left, raw.top + dy, 0, 0,
+    if (!GetWindowRect(hwnd, &raw) || point.Hit() != hwnd) return;
+    SetWindowPos(hwnd, nullptr, raw.left + dx, raw.top + dy, 0, 0,
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
 }
 

@@ -45,6 +45,7 @@ public:
         std::function<void()> onTogglePointer;
         std::function<void()> onToggleDrag;
         std::function<void()> onDragSettings;
+        std::function<void(HRAWINPUT)> onRawMouse;
         std::function<void()> onDragExcludeApps;
         std::function<void(WindowId)> onTogglePinWindow;
         // Crosshair grab. Preview fires as the cursor crosses windows, commit when the

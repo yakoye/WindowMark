@@ -312,7 +312,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // 拖动的钩子。配置一变就要重新装/卸，所以放在 persist 旁边，两者总是一起调用。
     windowmark::win::WinDragBackend dragBackend;
     const auto applyDrag = [&]() {
-        dragBackend.Apply(coordinator.CurrentSettings().drag);
+        if (!dragBackend.Apply(coordinator.CurrentSettings().drag, control.NativeHandle())) {
+            control.ShowBalloon(L"窗口拖动", L"无法启动所选的拖动或自动移窗方式，请检查诊断日志。");
+        }
     };
 
     const auto persist = [&]() {
@@ -502,17 +504,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     handlers.onDragExcludeApps = [&]() {
         exclusive([&] { excludeDragApps(control.NativeHandle()); });
     };
+    handlers.onRawMouse = [&](HRAWINPUT input) { dragBackend.OnRawMouse(input); };
     handlers.onDragSettings = [&]() {
         exclusive([&] {
             std::string modifiers = coordinator.CurrentSettings().drag.modifiers;
-            bool edgeReveal = coordinator.CurrentSettings().drag.edgeReveal;
+            auto edge = coordinator.CurrentSettings().drag.edge;
             if (windowmark::win::WinDragSettingsDialog::ShowModal(control.NativeHandle(),
-                                                                 modifiers, edgeReveal)) {
+                                                                 modifiers, edge)) {
                 // 关掉对话框之后再取当前配置：对话框开着时托盘可能切过开关，拿打开前的
-                // 副本整份写回会把它改回去。这里只改对话框中的两项。
+                // 副本整份写回会把它改回去。这里只改触发键与自动移窗设置。
                 windowmark::Settings draft = coordinator.CurrentSettings();
                 draft.drag.modifiers = modifiers;
-                draft.drag.edgeReveal = edgeReveal;
+                draft.drag.edge = edge;
                 coordinator.UpdateSettings(draft);
                 persist();
             }

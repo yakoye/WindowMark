@@ -17,7 +17,13 @@ constexpr int kOkId = 4311;
 constexpr int kCancelId = 4312;
 
 constexpr int kWidth = 452;
-constexpr int kHeight = 300;
+constexpr int kHeight = 458;
+constexpr int kDwellId = 4314;
+constexpr int kPushId = 4315;
+constexpr int kVerticalId = 4316;
+constexpr int kHorizontalId = 4317;
+constexpr int kDelayId = 4318;
+constexpr int kSensitivityId = 4319;
 constexpr int kEdgeRevealId = 4313;
 
 HFONT CreateUiFont(int dpi) {
@@ -32,8 +38,8 @@ HFONT CreateUiFont(int dpi) {
 
 class Prompt {
 public:
-    Prompt(std::string& modifiers, bool& edgeReveal)
-        : modifiers_(modifiers), edgeReveal_(edgeReveal) {
+    Prompt(std::string& modifiers, EdgeSettings& edge)
+        : modifiers_(modifiers), edge_(edge) {
         current_ = ParseDragModifiers(modifiers);
     }
 
@@ -64,8 +70,13 @@ public:
         GetCursorPos(&cursor);
         int x = cursor.x - outerW / 2;
         int y = cursor.y - outerH - S(12);
-        if (y < 0) y = cursor.y + S(12);
-        if (x < 0) x = 0;
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        if (GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor)) {
+            const auto& work = monitor.rcWork;
+            x = std::clamp<int>(x, work.left, std::max(work.left, work.right - outerW));
+            y = std::clamp<int>(y, work.top, std::max(work.top, work.bottom - outerH));
+        }
 
         hwnd_ = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, kDragSettingsClass,
                                 L"WindowMark - 拖动设置",
@@ -137,12 +148,70 @@ private:
             L"只用 Alt / Ctrl 时不会安装。",
             0, 14, 156, 424, 56, kHintId);
 
-        Add(L"BUTTON", L"鼠标靠近上沿自动下移窗口，靠近下沿自动上移窗口",
-            WS_TABSTOP | BS_AUTOCHECKBOX, 14, 218, 424, 26, kEdgeRevealId);
-        CheckDlgButton(hwnd_, kEdgeRevealId, edgeReveal_ ? BST_CHECKED : BST_UNCHECKED);
+        Add(L"BUTTON", L"启用边缘自动移窗", WS_GROUP | WS_TABSTOP | BS_AUTOCHECKBOX,
+            14, 216, 420, 25, kEdgeRevealId);
+        CheckDlgButton(hwnd_, kEdgeRevealId, edge_.enabled ? BST_CHECKED : BST_UNCHECKED);
+        Add(L"BUTTON", L"边缘停留", WS_GROUP | WS_TABSTOP | BS_AUTORADIOBUTTON,
+            28, 247, 175, 24, kDwellId);
+        Add(L"BUTTON", L"持续推动（联想模式）", WS_TABSTOP | BS_AUTORADIOBUTTON,
+            226, 247, 210, 24, kPushId);
+        CheckRadioButton(hwnd_, kDwellId, kPushId, edge_.mode == EdgeMode::Push ? kPushId : kDwellId);
 
-        Add(L"BUTTON", L"确定", WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 256, 84, 28, kOkId);
-        Add(L"BUTTON", L"取消", WS_TABSTOP, 344, 256, 84, 28, kCancelId);
+        Add(L"BUTTON", L"上下移动", WS_GROUP | WS_TABSTOP | BS_AUTOCHECKBOX,
+            28, 277, 175, 24, kVerticalId);
+        Add(L"BUTTON", L"左右移动", WS_TABSTOP | BS_AUTOCHECKBOX,
+            226, 277, 175, 24, kHorizontalId);
+        CheckDlgButton(hwnd_, kVerticalId, edge_.vertical ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(hwnd_, kHorizontalId, edge_.horizontal ? BST_CHECKED : BST_UNCHECKED);
+        Add(L"STATIC", L"停留时间 (ms)", 0, 28, 313, 108, 24, 4320);
+        Add(L"STATIC", L"推动灵敏度 (%)", 0, 226, 313, 120, 24, 4321);
+        const DWORD input = WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER;
+        Add(L"EDIT", L"", input, 139, 309, 65, 25, kDelayId);
+        Add(L"EDIT", L"", input, 350, 309, 65, 25, kSensitivityId);
+        SetDlgItemInt(hwnd_, kDelayId, edge_.dwellMs, FALSE);
+        SetDlgItemInt(hwnd_, kSensitivityId, edge_.sensitivity, FALSE);
+        Add(L"STATIC",
+            L"停留模式会一次移到位。持续推动时，把鼠标推到屏幕最外沿，再向外推，停手即停。远程连接若没有相对位移，请选边缘停留。",
+            0, 28, 348, 401, 58, 4322);
+
+        Add(L"BUTTON", L"确定", WS_GROUP | WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 416, 84, 28, kOkId);
+        Add(L"BUTTON", L"取消", WS_TABSTOP, 344, 416, 84, 28, kCancelId);
+        UpdateControls();
+    }
+
+    bool Checked(int id) const { return IsDlgButtonChecked(hwnd_, id) == BST_CHECKED; }
+
+    void UpdateControls() {
+        const bool enabled = Checked(kEdgeRevealId);
+        for (int id : {kDwellId, kPushId, kVerticalId, kHorizontalId})
+            EnableWindow(GetDlgItem(hwnd_, id), enabled);
+        EnableWindow(GetDlgItem(hwnd_, kDelayId), enabled && Checked(kDwellId));
+        EnableWindow(GetDlgItem(hwnd_, kSensitivityId), enabled && Checked(kPushId));
+    }
+
+    bool CollectEdges() {
+        EdgeSettings next = edge_;
+        next.enabled = Checked(kEdgeRevealId);
+        next.mode = Checked(kPushId) ? EdgeMode::Push : EdgeMode::Dwell;
+        next.vertical = Checked(kVerticalId);
+        next.horizontal = Checked(kHorizontalId);
+        if (next.enabled && !next.vertical && !next.horizontal) {
+            MessageBoxW(hwnd_, L"请至少选择一个移动方向。", L"自动移窗", MB_OK | MB_ICONINFORMATION);
+            return false;
+        }
+        const UINT delay = GetDlgItemInt(hwnd_, kDelayId, nullptr, FALSE);
+        const UINT percent = GetDlgItemInt(hwnd_, kSensitivityId, nullptr, FALSE);
+        const bool delayOk = delay >= 100 && delay <= 1500;
+        const bool percentOk = percent >= 10 && percent <= 300;
+        if (next.enabled && (next.mode == EdgeMode::Dwell ? !delayOk : !percentOk)) {
+            MessageBoxW(hwnd_, next.mode == EdgeMode::Dwell ? L"停留时间范围为 100 至 1500 毫秒。"
+                        : L"推动灵敏度范围为 10% 至 300%。", L"自动移窗", MB_OK | MB_ICONINFORMATION);
+            return false;
+        }
+        if (delayOk) next.dwellMs = static_cast<int>(delay);
+        if (percentOk) next.sensitivity = static_cast<int>(percent);
+        edge_ = next;
+        return true;
     }
 
     [[nodiscard]] std::string Collect() const {
@@ -173,9 +242,14 @@ private:
         switch (msg) {
         case WM_COMMAND:
             switch (LOWORD(wParam)) {
+            case kEdgeRevealId:
+            case kDwellId:
+            case kPushId:
+                UpdateControls();
+                return 0;
             case kOkId:
+                if (!CollectEdges()) return 0;
                 modifiers_ = Collect();
-                edgeReveal_ = IsDlgButtonChecked(hwnd_, kEdgeRevealId) == BST_CHECKED;
                 accepted_ = true;
                 DestroyWindow(hwnd_);
                 return 0;
@@ -214,7 +288,7 @@ private:
     }
 
     std::string& modifiers_;
-    bool& edgeReveal_;
+    EdgeSettings& edge_;
     DragModifiers current_;
     HWND owner_{};
     HWND hwnd_{};
@@ -225,8 +299,8 @@ private:
 
 } // namespace
 
-bool WinDragSettingsDialog::ShowModal(HWND owner, std::string& modifiers, bool& edgeReveal) {
-    Prompt prompt(modifiers, edgeReveal);
+bool WinDragSettingsDialog::ShowModal(HWND owner, std::string& modifiers, EdgeSettings& edge) {
+    Prompt prompt(modifiers, edge);
     return prompt.Run(owner);
 }
 

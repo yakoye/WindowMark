@@ -91,8 +91,7 @@ RevealEdge RevealEdgeAt(const Rect& monitor, const Rect& work, int y) {
 }
 
 RevealEdge EdgeHover::Sample(WindowId window, const Rect& monitor, const Rect& work,
-                             int x, int y, std::uint64_t nowMs) {
-    constexpr std::uint64_t dwellMs = 250;
+                             int x, int y, std::uint64_t nowMs, int dwellMs) {
     const bool sameScreen = monitor_.left == monitor.left && monitor_.top == monitor.top &&
                             monitor_.right == monitor.right && monitor_.bottom == monitor.bottom;
     const auto edge = RevealEdgeAt(monitor, work, y);
@@ -116,7 +115,7 @@ RevealEdge EdgeHover::Sample(WindowId window, const Rect& monitor, const Rect& w
         pending_ = entered ? edge : RevealEdge::None;
         since_ = nowMs;
     }
-    if (pending_ == RevealEdge::None || nowMs - since_ < dwellMs) return RevealEdge::None;
+    if (pending_ == RevealEdge::None || nowMs - since_ < static_cast<std::uint64_t>(dwellMs)) return RevealEdge::None;
     pending_ = RevealEdge::None;
     return edge;
 }
@@ -132,6 +131,34 @@ int RevealOffset(const Rect& visible, const Rect& monitor, const Rect& work, int
     if (edge == RevealEdge::Top && visible.top < work.top)
         return work.top - visible.top;
     return 0;
+}
+
+Rect SwapAxes(const Rect& rect) {
+    return {rect.top, rect.left, rect.bottom, rect.right};
+}
+
+void EdgePush::Add(int pos, int begin, int end, int delta, int percent) {
+    const bool towardStart = pos == begin && delta <= 0;
+    const bool towardEnd = pos == end - 1 && delta >= 0;
+    if (end <= begin || (!towardStart && !towardEnd)) {
+        scaled_ = 0;
+        return;
+    }
+    if ((scaled_ > 0 && pos != begin) || (scaled_ < 0 && pos != end - 1)) scaled_ = 0;
+    // 相对位移与移窗方向相反。异常大的单帧输入最多移动一屏。
+    const std::int64_t limit = static_cast<std::int64_t>(end - begin) * 100;
+    scaled_ = std::clamp(scaled_ - static_cast<std::int64_t>(delta) * percent, -limit, limit);
+}
+
+int EdgePush::Take(int pos, int begin, int end) {
+    if ((scaled_ > 0 && pos != begin) || (scaled_ < 0 && pos != end - 1)) scaled_ = 0;
+    const int pixels = static_cast<int>(scaled_ / 100);
+    scaled_ %= 100;
+    return pixels;
+}
+
+int LimitPush(int movement, int remaining) {
+    return std::clamp(movement, std::min(0, remaining), std::max(0, remaining));
 }
 
 } // namespace windowmark

@@ -57,6 +57,7 @@ bool WinControlWindow::Start(Handlers handlers) {
         {L"onTogglePointer", static_cast<bool>(handlers_.onTogglePointer)},
         {L"onToggleAll", static_cast<bool>(handlers_.onToggleAll)},
         {L"onToggleDrag", static_cast<bool>(handlers_.onToggleDrag)},
+        {L"onRawMouse", static_cast<bool>(handlers_.onRawMouse)},
         {L"onDragSettings", static_cast<bool>(handlers_.onDragSettings)},
         {L"onDragExcludeApps", static_cast<bool>(handlers_.onDragExcludeApps)},
         {L"onToggleBookmarks", static_cast<bool>(handlers_.onToggleBookmarks)},
@@ -842,6 +843,9 @@ LRESULT WinControlWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
     }
 
     switch (msg) {
+    case WM_INPUT:
+        if (handlers_.onRawMouse) handlers_.onRawMouse(reinterpret_cast<HRAWINPUT>(lParam));
+        break;  // 交给下方 DefWindowProc 清理原始输入消息。
     case WM_HOTKEY:
         // Deliberately not gated on pinningEnabled_. If the user pressed the shortcut they
         // want the window pinned; silently doing nothing because a submenu switch is off

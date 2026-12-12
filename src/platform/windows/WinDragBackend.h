@@ -29,7 +29,8 @@ public:
 
     // 按配置装/卸钩子。功能关闭、或者一个触发键都没配时不装——不装钩子就是零开销，
     // 比装上再在回调里判断干净。
-    void Apply(const DragSettings& settings);
+    [[nodiscard]] bool Apply(const DragSettings& settings, HWND receiver);
+    void OnRawMouse(HRAWINPUT input);
 
     // 卸掉钩子。退出和「暂停所有」都走这里。
     void Shutdown() noexcept;
@@ -48,7 +49,15 @@ private:
     static void CALLBACK EdgeTimerProc(HWND, UINT, UINT_PTR id, DWORD);
     void PollEdge();
     UINT_PTR edgeTimer_{};
-    EdgeHover edgeHover_{};
+    void StopEdges() noexcept;
+    void ResetMotion() noexcept;
+    void QueuePush(const RAWMOUSE& mouse);
+    EdgeSettings edge_{};
+    EdgeHover hoverX_{}, hoverY_{};
+    EdgePush pushX_{}, pushY_{};
+    HWND pushTarget_{};
+    HMONITOR pushMonitor_{};
+    bool rawRegistered_{};
     void RestoreForDrag(POINT cursor);
     // 把窗口摆到光标所在那块屏的正中。单击（按下几乎没动就松开）走这里。
     void CenterOnCursorMonitor(POINT cursor);
