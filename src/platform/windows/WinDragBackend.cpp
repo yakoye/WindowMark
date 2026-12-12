@@ -30,13 +30,13 @@ bool WinDragBackend::Apply(const DragSettings& settings, HWND receiver) {
         if (!key.empty()) excluded_.push_back(LowerAscii(key));
     }
 
-    // 一个触发键都没有时不装：那样装上去也只是白白让每一个鼠标事件多绕一圈。
-    const bool want = settings.enabled && !modifiers_.Empty();
-    if (!want) {
+    if (!settings.enabled) {
         Shutdown();
         return true;
     }
 
+    // 定时器回调也使用实例指针。只开自动移窗时，没有手动拖动的鼠标钩子。
+    g_instance = this;
     StopEdges();
     edge_ = settings.edge;
     bool ready = true;
@@ -50,6 +50,11 @@ bool WinDragBackend::Apply(const DragSettings& settings, HWND receiver) {
             ready = edgeTimer_ != 0;
         }
         if (!ready) PinDiag(L"自动移窗启动失败，错误 %lu", GetLastError());
+    }
+
+    if (modifiers_.Empty()) {
+        StopManual();
+        return ready;
     }
 
     // 键盘钩子只为 Win 键而装：Win 键按下再松开、中间什么都没发生时会弹出开始菜单，
@@ -74,12 +79,11 @@ bool WinDragBackend::Apply(const DragSettings& settings, HWND receiver) {
         return ready;
     }
 
-    g_instance = this;
     mouseHook_ = SetWindowsHookExW(WH_MOUSE_LL, &WinDragBackend::MouseProc,
                                    GetModuleHandleW(nullptr), 0);
     if (mouseHook_ == nullptr) {
         PinDiag(L"拖动：鼠标钩子装不上，错误 %lu", GetLastError());
-        Shutdown();
+        StopManual();
         return false;
     }
     PinDiag(L"拖动：鼠标钩子已装，触发键 %d 个", static_cast<int>(modifiers_.keys.size()));
@@ -116,6 +120,11 @@ void WinDragBackend::StopEdges() noexcept {
 
 void WinDragBackend::Shutdown() noexcept {
     StopEdges();
+    StopManual();
+    if (g_instance == this) g_instance = nullptr;
+}
+
+void WinDragBackend::StopManual() noexcept {
     if (keyboardHook_ != nullptr) {
         UnhookWindowsHookEx(keyboardHook_);
         keyboardHook_ = nullptr;
@@ -127,7 +136,6 @@ void WinDragBackend::Shutdown() noexcept {
         mouseHook_ = nullptr;
         PinDiag(L"拖动：鼠标钩子已卸");
     }
-    if (g_instance == this) g_instance = nullptr;
     dragging_ = false;
     pendingRestore_ = false;
     target_ = nullptr;

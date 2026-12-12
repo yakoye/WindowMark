@@ -27,8 +27,7 @@ public:
     WinDragBackend(const WinDragBackend&) = delete;
     WinDragBackend& operator=(const WinDragBackend&) = delete;
 
-    // 按配置装/卸钩子。功能关闭、或者一个触发键都没配时不装——不装钩子就是零开销，
-    // 比装上再在回调里判断干净。
+    // 触发键只控制手动拖动的钩子。持续推动和边缘停留独立启停。
     [[nodiscard]] bool Apply(const DragSettings& settings, HWND receiver);
     void OnRawMouse(HRAWINPUT input);
 
@@ -50,6 +49,7 @@ private:
     void PollEdge();
     UINT_PTR edgeTimer_{};
     void StopEdges() noexcept;
+    void StopManual() noexcept;
     void ResetMotion() noexcept;
     void QueuePush(const RAWMOUSE& mouse);
     EdgeSettings edge_{};

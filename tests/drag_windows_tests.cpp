@@ -1,4 +1,5 @@
 #include "WinUtil.h"
+#include "WinDragBackend.h"
 
 #include <cstdio>
 
@@ -28,5 +29,44 @@ int main() {
     ShowWindow(dialog, SW_HIDE);
     CHECK(!IsEligibleDragWindow(dialog));
     DestroyWindow(mainWindow);
+
+    // 7.100 的实际配置：清空手动触发键后，调整灵敏度不能关闭自动移窗。
+    // 只检查本进程的原始输入注册，不操作桌面鼠标。
+    const HWND receiver = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0,
+                                          HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+    CHECK(receiver);
+    const auto registered = [&]() {
+        UINT count = 0;
+        if (GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE)) != 0 ||
+            count == 0) return false;
+        std::vector<RAWINPUTDEVICE> list(count);
+        if (GetRegisteredRawInputDevices(list.data(), &count, sizeof(RAWINPUTDEVICE)) == UINT(-1))
+            return false;
+        for (const auto& entry : list) {
+            if (entry.usUsagePage == 1 && entry.usUsage == 2 && entry.hwndTarget == receiver &&
+                (entry.dwFlags & RIDEV_INPUTSINK)) return true;
+        }
+        return false;
+    };
+    WinDragBackend backend;
+    windowmark::DragSettings drag;
+    drag.enabled = true;
+    drag.modifiers.clear();
+    drag.edge.mode = windowmark::EdgeMode::Push;
+    CHECK(backend.Apply(drag, receiver));
+    CHECK(registered());
+    drag.edge.sensitivity = 150;
+    CHECK(backend.Apply(drag, receiver) && registered());
+    drag.edge.mode = windowmark::EdgeMode::Dwell;
+    CHECK(backend.Apply(drag, receiver) && !registered());
+    drag.edge.mode = windowmark::EdgeMode::Push;
+    CHECK(backend.Apply(drag, receiver) && registered());
+    drag.edge.enabled = false;
+    CHECK(backend.Apply(drag, receiver) && !registered());
+    drag.edge.enabled = true;
+    CHECK(backend.Apply(drag, receiver) && registered());
+    drag.enabled = false;
+    CHECK(backend.Apply(drag, receiver) && !registered());
+    DestroyWindow(receiver);
     return 0;
 }

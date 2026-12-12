@@ -640,6 +640,15 @@ void TestDragSettingsRoundTrip() {
     CHECK(parsed.Contains(0xA5));   // VK_RMENU
     CHECK(parsed.Contains(0x5B));   // VK_LWIN
 
+    written.drag.modifiers.clear();
+    written.drag.edge.enabled = true;
+    written.drag.edge.sensitivity = 150;
+    CHECK(Settings::Save(path, written));
+    const auto automatic = Settings::LoadOrCreate(path).drag;
+    CHECK(automatic.enabled && automatic.modifiers.empty());
+    CHECK(automatic.edge.enabled && automatic.edge.mode == windowmark::EdgeMode::Push);
+    CHECK(automatic.edge.sensitivity == 150);
+
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }

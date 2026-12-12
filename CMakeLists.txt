@@ -346,7 +346,8 @@ if(WINDOWMARK_BUILD_TESTS)
 
     if(WIN32)
         add_executable(windowmark_autostart_tests tests/autostart_tests.cpp)
-        add_executable(windowmark_drag_tests tests/drag_windows_tests.cpp src/platform/windows/WinUtil.cpp)
+        add_executable(windowmark_drag_tests tests/drag_windows_tests.cpp
+            src/platform/windows/WinUtil.cpp src/platform/windows/WinDragBackend.cpp)
         target_include_directories(windowmark_drag_tests PRIVATE include src/platform/windows src/shared)
         target_compile_definitions(windowmark_drag_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_link_libraries(windowmark_drag_tests PRIVATE windowmark_core user32 shell32 ole32 dwmapi)
