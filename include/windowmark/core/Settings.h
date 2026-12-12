@@ -261,6 +261,7 @@ struct DragSettings {
     // 存字符串而不是解析后的键码：配置文件是手写的，原样保留用户写的东西——包括六个
     // 预设之外的键名——比存一份解析结果更不容易丢信息。
     std::string modifiers{"RAlt"};
+    bool edgeReveal{true};
 
     bool enabled{false};
 };

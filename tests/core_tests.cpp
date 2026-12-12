@@ -602,18 +602,21 @@ void TestDragSettingsRoundTrip() {
     const Settings fresh;
     CHECK(!fresh.drag.enabled);
     CHECK(fresh.drag.modifiers == "RAlt");
+    CHECK(fresh.drag.edgeReveal);
     CHECK(fresh.drag.excludedAppKeys.empty());
 
     // 存一次读回来，三个字段都不能变——这是发现读写不对称最有效的手段
     const auto path = std::filesystem::temp_directory_path() / "windowmark-drag-test.conf";
     Settings written;
     written.drag.enabled = true;
+    written.drag.edgeReveal = false;
     written.drag.modifiers = "RAlt|LWin";
     written.drag.excludedAppKeys = {"c:/apps/photoshop.exe", "c:/apps/gimp.exe"};
     CHECK(Settings::Save(path, written));
 
     const Settings read = Settings::LoadOrCreate(path);
     CHECK(read.drag.enabled);
+    CHECK(!read.drag.edgeReveal);
     CHECK(read.drag.modifiers == "RAlt|LWin");
     CHECK(read.drag.excludedAppKeys.size() == 2);
     // 读回来是排好序的：EncodeList 会排序去重，这样配置文件不会因为勾选顺序不同
@@ -1192,6 +1195,50 @@ void TestDragGeometry() {
         // 那条断言在两种实现下都通过，等于没测。
         CHECK(IsTap(0, 0, -10));
         CHECK(!IsTap(1, 0, -10));
+    }
+
+    // 7.100 副屏的 Recording Options。可见边框与原始矩形相差 9px。
+    {
+        using windowmark::EdgeHover;
+        using windowmark::RevealEdge;
+        using windowmark::RevealOffset;
+        const Rect monitor{-1920, 360, 0, 1440};
+        const Rect work{-1920, 360, 0, 1380};
+        const Rect dialog{-1511, 360, -409, 1570};
+        const auto bottom = RevealEdge::Bottom;
+        const auto top = RevealEdge::Top;
+        const auto none = RevealEdge::None;
+        CHECK(RevealOffset(dialog, monitor, work, -900, bottom) == -190);
+        CHECK(RevealOffset(dialog, monitor, work, -409, bottom) == 0);
+        CHECK(RevealOffset(dialog, monitor, work, -900, top) == 0);
+        CHECK(RevealOffset(monitor, monitor, work, -900, bottom) == 0);
+        CHECK(RevealOffset(work, monitor, work, -900, bottom) == 0);
+        const Rect moved = ApplyDrag(dialog, {true, true, true, true}, 0, -190, 1, 1);
+        CHECK(moved.bottom == work.bottom && moved.height() == dialog.height());
+        CHECK(RevealOffset(moved, monitor, work, -900, top) == 190);
+        CHECK(RevealOffset(moved, monitor, work, -900, bottom) == 0);
+        CHECK(RevealOffset({-1100, 940, -700, 1400}, monitor, work, -900, bottom) == -20);
+
+        EdgeHover hover;
+        CHECK(hover.Sample(1, monitor, work, 1439, 0) == none);
+        CHECK(hover.Sample(1, monitor, work, 1439, 500) == none);
+        CHECK(hover.Sample(1, monitor, work, 800, 510) == none);
+        CHECK(hover.Sample(1, monitor, work, 1439, 520) == none);
+        CHECK(hover.Sample(1, monitor, work, 1439, 769) == none);
+        CHECK(hover.Sample(1, monitor, work, 1438, 770) == bottom);
+        CHECK(hover.Sample(1, monitor, work, 1438, 1200) == none);
+        CHECK(hover.Sample(1, monitor, work, 360, 1210) == none);
+        CHECK(hover.Sample(1, monitor, work, 360, 1460) == top);
+        CHECK(hover.Sample(1, monitor, work, 1379, 1470) == none);
+        CHECK(hover.Sample(1, monitor, work, 1379, 1720) == bottom);
+        CHECK(hover.Sample(1, monitor, work, 360, 1800) == none);
+        CHECK(hover.Sample(2, monitor, work, 360, 2070) == none);
+        CHECK(hover.Sample(2, monitor, work, 1439, 2200) == none);
+        CHECK(hover.Sample(2, {0, 0, 2560, 1440}, {0, 0, 2560, 1380}, 1439, 2500) == none);
+        CHECK(hover.Sample(2, monitor, work, 1020, 2800) == none);
+        CHECK(hover.Sample(2, monitor, work, 1439, 2900) == none);
+        CHECK(hover.Sample(2, monitor, work, 1150, 3050) == none);
+        CHECK(hover.Sample(2, monitor, work, 1150, 3350) == none);
     }
 
     // --- 居中 ---

@@ -343,6 +343,9 @@ Settings Settings::LoadOrCreate(const std::filesystem::path& filePath) {
     if (const auto it = values.find("drag.enabled"); it != values.end()) {
         settings.drag.enabled = ParseBool(it->second, settings.drag.enabled);
     }
+    if (const auto it = values.find("drag.edge_reveal"); it != values.end()) {
+        settings.drag.edgeReveal = ParseBool(it->second, settings.drag.edgeReveal);
+    }
     if (const auto it = values.find("drag.modifiers"); it != values.end()) {
         settings.drag.modifiers = it->second;
     }
@@ -520,6 +523,8 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "# 勾选 Win 键会让程序额外安装一个键盘钩子，用来吞掉抬起时的开始菜单。\n";
     output << "# 只用 Alt / Ctrl 时不会安装。\n";
     output << "drag.enabled=" << (settings.drag.enabled ? "true" : "false") << "\n";
+    output << "# 光标靠近上下边缘时，移出被挡住的部分。仅启用窗口拖动后生效。\n";
+    output << "drag.edge_reveal=" << (settings.drag.edgeReveal ? "true" : "false") << "\n";
     output << "drag.modifiers=" << settings.drag.modifiers << "\n";
     output << "# 不参与拖动的应用。和 border.excluded_apps 分开：有些程序自己就用\n";
     output << "# Alt+拖动（Photoshop 等）。用「窗口拖动 -> 排除应用」勾选。\n";

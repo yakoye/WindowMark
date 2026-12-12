@@ -42,4 +42,23 @@ struct DragEdges {
 // 解决的问题——够不着标题栏。横向不夹，比工作区宽的窗口左右均等溢出，两边都还够得着。
 [[nodiscard]] Rect CenterInWorkArea(const Rect& frame, const Rect& work);
 
+enum class RevealEdge { None, Top, Bottom };
+
+// 光标须从屏内移向边缘。停住只触发一次，切换窗口、显示器或手动拖动时重新采样。
+class EdgeHover {
+public:
+    [[nodiscard]] RevealEdge Sample(WindowId window, const Rect& monitor, const Rect& work,
+                                    int y, std::uint64_t nowMs);
+private:
+    WindowId window_{};
+    Rect monitor_{};
+    int lastY_{};
+    RevealEdge pending_{RevealEdge::None};
+    std::uint64_t since_{};
+};
+
+// 按可见边界计算位移，保留原始窗口的不可见边框和尺寸。
+[[nodiscard]] int RevealOffset(const Rect& visible, const Rect& monitor, const Rect& work,
+                               int cursorX, RevealEdge edge);
+
 } // namespace windowmark

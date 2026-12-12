@@ -336,8 +336,8 @@ void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
     }
 }
 
-bool IsEligibleTopLevelWindow(HWND hwnd, const std::vector<std::wstring>& alsoExclude,
-                              const std::vector<std::wstring>& forceInclude) {
+static bool EligibleWindow(HWND hwnd, const std::vector<std::wstring>& alsoExclude,
+                           const std::vector<std::wstring>& forceInclude, bool forDrag) {
     if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return false;
     if (GetAncestor(hwnd, GA_ROOT) != hwnd) return false;
 
@@ -378,7 +378,14 @@ bool IsEligibleTopLevelWindow(HWND hwnd, const std::vector<std::wstring>& alsoEx
         const bool ownerIsRealWindow = (ownerEx & WS_EX_TOOLWINDOW) == 0 && haveRect &&
                                        (ownerRect.right - ownerRect.left) > 0 &&
                                        (ownerRect.bottom - ownerRect.top) > 0;
-        if (ownerIsRealWindow) return false;
+        if (ownerIsRealWindow) {
+            if (!forDrag) return false;
+            // 标准对话框或有标题栏的自绘附属窗可以拖动；菜单和下拉列表仍跳过。
+            wchar_t name[64]{};
+            GetClassNameW(hwnd, name, static_cast<int>(std::size(name)));
+            if (std::wstring_view(name) != L"#32770" &&
+                (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return false;
+        }
     }
 
     if (IsCloaked(hwnd)) return false;
@@ -435,6 +442,15 @@ bool IsEligibleTopLevelWindow(HWND hwnd, const std::vector<std::wstring>& alsoEx
     }
     if (cls == L"ApplicationFrameWindow" && IsShellOwned(hwnd)) return false;
     return true;
+}
+
+bool IsEligibleTopLevelWindow(HWND hwnd, const std::vector<std::wstring>& alsoExclude,
+                              const std::vector<std::wstring>& forceInclude) {
+    return EligibleWindow(hwnd, alsoExclude, forceInclude, false);
+}
+
+bool IsEligibleDragWindow(HWND hwnd) {
+    return IsWindowEnabled(hwnd) && !IsIconic(hwnd) && EligibleWindow(hwnd, {}, {}, true);
 }
 
 Rect ExtendedFrame(HWND hwnd, bool& fromDwm) {

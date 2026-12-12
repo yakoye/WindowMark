@@ -37,6 +37,14 @@ void WinDragBackend::Apply(const DragSettings& settings) {
         return;
     }
 
+    edgeHover_ = {};
+    if (settings.edgeReveal && !edgeTimer_) {
+        edgeTimer_ = SetTimer(nullptr, 0, 50, &WinDragBackend::EdgeTimerProc);
+    } else if (!settings.edgeReveal && edgeTimer_) {
+        KillTimer(nullptr, edgeTimer_);
+        edgeTimer_ = 0;
+    }
+
     // 键盘钩子只为 Win 键而装：Win 键按下再松开、中间什么都没发生时会弹出开始菜单，
     // 要压掉那一次抬起只能靠 WH_KEYBOARD_LL。配置里没勾 Win 就不装——键盘钩子比鼠标
     // 钩子更敏感（杀毒软件更关注、出错影响更大），不该让所有人默认承担。
@@ -63,8 +71,8 @@ void WinDragBackend::Apply(const DragSettings& settings) {
     mouseHook_ = SetWindowsHookExW(WH_MOUSE_LL, &WinDragBackend::MouseProc,
                                    GetModuleHandleW(nullptr), 0);
     if (mouseHook_ == nullptr) {
-        g_instance = nullptr;
         PinDiag(L"拖动：鼠标钩子装不上，错误 %lu", GetLastError());
+        Shutdown();
         return;
     }
     PinDiag(L"拖动：鼠标钩子已装，触发键 %d 个", static_cast<int>(modifiers_.keys.size()));
@@ -78,6 +86,9 @@ void WinDragBackend::Apply(const DragSettings& settings) {
 }
 
 void WinDragBackend::Shutdown() noexcept {
+    if (edgeTimer_) KillTimer(nullptr, edgeTimer_);
+    edgeTimer_ = 0;
+    edgeHover_ = {};
     if (keyboardHook_ != nullptr) {
         UnhookWindowsHookEx(keyboardHook_);
         keyboardHook_ = nullptr;
@@ -152,9 +163,9 @@ bool WinDragBackend::AnyModifierDown() const {
 }
 
 bool WinDragBackend::CanDrag(HWND hwnd) const {
-    // 桌面、任务栏这类不能拖。复用书签/边框那套资格判断，标准一致。
+    // 对话框可以单独移动，禁用的主窗口不能成为目标。
     if (hwnd == nullptr) return false;
-    if (!IsEligibleTopLevelWindow(hwnd)) return false;
+    if (!IsEligibleDragWindow(hwnd)) return false;
     if (IsOwnProcessWindow(hwnd)) return false;
     if (IsExcluded(hwnd)) return false;
     return true;
@@ -165,6 +176,9 @@ HWND WinDragBackend::TargetWindowAt(POINT pt) const {
     HWND hit = WindowFromPoint(pt);
     HWND top = hit != nullptr ? GetAncestor(hit, GA_ROOT) : nullptr;
     if (CanDrag(top)) return top;
+    // 点击排除名单内的应用或被模态框禁用的主窗口时，不拖走后面的其他程序。
+    if (top && (IsExcluded(top) || (!IsWindowEnabled(top) && IsEligibleTopLevelWindow(top))))
+        return nullptr;
 
     // 鼠标底下那个不能拖，但不能就此放弃。系统会留下一些**看不见却铺满整块屏**的
     // topmost 窗口：锁屏的 Windows.UI.Core.CoreWindow（LockApp.exe）和它的
@@ -192,6 +206,47 @@ bool WinDragBackend::IsExcluded(HWND hwnd) const {
     // WinUtil 里的 LowerAscii），否则排除名单会静默失效——看起来一切正常，就是不生效。
     const std::string key = LowerAscii(WideToUtf8(QueryProcessPath(pid)));
     return std::find(excluded_.begin(), excluded_.end(), key) != excluded_.end();
+}
+
+void CALLBACK WinDragBackend::EdgeTimerProc(HWND, UINT, UINT_PTR id, DWORD) {
+    if (g_instance && id == g_instance->edgeTimer_) g_instance->PollEdge();
+}
+
+void WinDragBackend::PollEdge() {
+    // 独立于低级鼠标钩子。静止时仅检查光标和前台，真正触边才查询窗口几何与进程。
+    POINT pt{};
+    const HWND hwnd = GetForegroundWindow();
+    if (!hwnd || dragging_ || !GetCursorPos(&pt) ||
+        ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
+          GetAsyncKeyState(VK_MBUTTON)) & 0x8000)) {
+        edgeHover_ = {};
+        return;
+    }
+    const HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) {
+        edgeHover_ = {};
+        return;
+    }
+    const Rect screen = ToCoreRect(info.rcMonitor);
+    const Rect work = ToCoreRect(info.rcWork);
+    const auto edge = edgeHover_.Sample(reinterpret_cast<WindowId>(hwnd), screen, work,
+                                        pt.y, GetTickCount64());
+    if (edge == RevealEdge::None || IsZoomed(hwnd) || !CanDrag(hwnd) ||
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != monitor) return;
+
+    const Rect visible = ExtendedFrame(hwnd);
+    const int dy = RevealOffset(visible, screen, work, pt.x, edge);
+    if (!dy) return;
+    // 竖排多屏时，已显示在相邻屏上的边缘不属于越界。
+    const POINT beyond{pt.x, edge == RevealEdge::Bottom ? visible.bottom - 1 : visible.top};
+    const HMONITOR other = MonitorFromPoint(beyond, MONITOR_DEFAULTTONULL);
+    if (other && other != monitor) return;
+    RECT raw{};
+    if (!GetWindowRect(hwnd, &raw) || GetForegroundWindow() != hwnd) return;
+    SetWindowPos(hwnd, nullptr, raw.left, raw.top + dy, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
 }
 
 void WinDragBackend::RestoreForDrag(POINT cursor) {
@@ -325,11 +380,12 @@ LRESULT WinDragBackend::HandleMouse(WPARAM message, LPARAM lParam) {
                                     GetSystemMetrics(SM_CXMINTRACK),
                                     GetSystemMetrics(SM_CYMINTRACK));
         const RECT r = ToWinRect(next);
+        const UINT flags = SWP_NOACTIVATE | SWP_NOZORDER | (edges_.IsMove() ? SWP_NOSIZE : 0U);
         // SWP_NOACTIVATE：拖背景窗口不该抢焦点，这正是这个手势好用的地方。
         // 诊断关着的时候（默认如此）这里只有一次 SetWindowPos，一个多余的时钟调用都没有。
         if (!traceOn_) {
             SetWindowPos(target_, nullptr, r.left, r.top, r.right - r.left,
-                         r.bottom - r.top, SWP_NOACTIVATE | SWP_NOZORDER);
+                         r.bottom - r.top, flags);
             return PassMoveThrough(message, lParam);
         }
         LARGE_INTEGER t0{};
@@ -339,7 +395,7 @@ LRESULT WinDragBackend::HandleMouse(WPARAM message, LPARAM lParam) {
         QueryPerformanceCounter(&t0);
         const BOOL ok =
             SetWindowPos(target_, nullptr, r.left, r.top, r.right - r.left,
-                         r.bottom - r.top, SWP_NOACTIVATE | SWP_NOZORDER);
+                         r.bottom - r.top, flags);
         QueryPerformanceCounter(&t1);
         const long long micros =
             freq.QuadPart > 0 ? (t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart : 0;

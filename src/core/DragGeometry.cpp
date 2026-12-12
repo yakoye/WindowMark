@@ -80,4 +80,52 @@ Rect CenterInWorkArea(const Rect& frame, const Rect& work) {
     return Rect{left, top, left + w, top + h};
 }
 
+RevealEdge EdgeHover::Sample(WindowId window, const Rect& monitor, const Rect& work,
+                             int y, std::uint64_t nowMs) {
+    constexpr int band = 4;
+    constexpr std::uint64_t dwellMs = 250;
+    const int previous = lastY_;
+    lastY_ = y;
+    if (!window || window_ != window || monitor_.left != monitor.left ||
+        monitor_.top != monitor.top || monitor_.right != monitor.right ||
+        monitor_.bottom != monitor.bottom) {
+        window_ = window;
+        monitor_ = monitor;
+        pending_ = RevealEdge::None;
+        return RevealEdge::None;
+    }
+
+    // 允许在任务栏前停下，也允许直接推到物理边缘。
+    const auto edgeAt = [&](int pos) {
+        if (pos >= monitor.bottom - band || (pos >= work.bottom - band && pos < work.bottom))
+            return RevealEdge::Bottom;
+        if (pos < monitor.top + band || (pos >= work.top && pos < work.top + band))
+            return RevealEdge::Top;
+        return RevealEdge::None;
+    };
+    const auto edge = edgeAt(y);
+    if (edge != edgeAt(previous)) {
+        const bool toward = (edge == RevealEdge::Bottom && y > previous) ||
+                            (edge == RevealEdge::Top && y < previous);
+        pending_ = toward ? edge : RevealEdge::None;
+        since_ = nowMs;
+    }
+    if (pending_ == RevealEdge::None || nowMs - since_ < dwellMs) return RevealEdge::None;
+    pending_ = RevealEdge::None;
+    return edge;
+}
+
+int RevealOffset(const Rect& visible, const Rect& monitor, const Rect& work, int cursorX,
+                 RevealEdge edge) {
+    if (cursorX < visible.left || cursorX >= visible.right ||
+        visible.top >= work.bottom || visible.bottom <= work.top || visible.height() <= 0 ||
+        (visible.left <= monitor.left && visible.right >= monitor.right &&
+         visible.top <= monitor.top && visible.bottom >= monitor.bottom)) return 0;
+    if (edge == RevealEdge::Bottom && visible.bottom > work.bottom)
+        return work.bottom - visible.bottom;
+    if (edge == RevealEdge::Top && visible.top < work.top)
+        return work.top - visible.top;
+    return 0;
+}
+
 } // namespace windowmark

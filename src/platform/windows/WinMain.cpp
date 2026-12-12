@@ -505,12 +505,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     handlers.onDragSettings = [&]() {
         exclusive([&] {
             std::string modifiers = coordinator.CurrentSettings().drag.modifiers;
+            bool edgeReveal = coordinator.CurrentSettings().drag.edgeReveal;
             if (windowmark::win::WinDragSettingsDialog::ShowModal(control.NativeHandle(),
-                                                                 modifiers)) {
+                                                                 modifiers, edgeReveal)) {
                 // 关掉对话框之后再取当前配置：对话框开着时托盘可能切过开关，拿打开前的
-                // 副本整份写回会把它改回去。这里只动修饰键这一项。
+                // 副本整份写回会把它改回去。这里只改对话框中的两项。
                 windowmark::Settings draft = coordinator.CurrentSettings();
                 draft.drag.modifiers = modifiers;
+                draft.drag.edgeReveal = edgeReveal;
                 coordinator.UpdateSettings(draft);
                 persist();
             }

@@ -80,6 +80,8 @@ void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
 [[nodiscard]] bool IsEligibleTopLevelWindow(
     HWND hwnd, const std::vector<std::wstring>& alsoExclude = {},
     const std::vector<std::wstring>& forceInclude = {});
+// 拖动允许带主窗口的对话框，书签与边框的筛选保持原样。
+[[nodiscard]] bool IsEligibleDragWindow(HWND hwnd);
 [[nodiscard]] Rect ExtendedFrame(HWND hwnd);
 // Same thing, but says whether DWM actually answered. ExtendedFrame falls back to
 // GetWindowRect on failure and the caller cannot tell the difference - which is how a

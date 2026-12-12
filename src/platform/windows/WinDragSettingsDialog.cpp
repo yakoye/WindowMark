@@ -17,7 +17,8 @@ constexpr int kOkId = 4311;
 constexpr int kCancelId = 4312;
 
 constexpr int kWidth = 452;
-constexpr int kHeight = 262;
+constexpr int kHeight = 300;
+constexpr int kEdgeRevealId = 4313;
 
 HFONT CreateUiFont(int dpi) {
     NONCLIENTMETRICSW ncm{};
@@ -31,7 +32,8 @@ HFONT CreateUiFont(int dpi) {
 
 class Prompt {
 public:
-    explicit Prompt(std::string& modifiers) : modifiers_(modifiers) {
+    Prompt(std::string& modifiers, bool& edgeReveal)
+        : modifiers_(modifiers), edgeReveal_(edgeReveal) {
         current_ = ParseDragModifiers(modifiers);
     }
 
@@ -135,8 +137,12 @@ private:
             L"只用 Alt / Ctrl 时不会安装。",
             0, 14, 156, 424, 56, kHintId);
 
-        Add(L"BUTTON", L"确定", WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 218, 84, 28, kOkId);
-        Add(L"BUTTON", L"取消", WS_TABSTOP, 344, 218, 84, 28, kCancelId);
+        Add(L"BUTTON", L"靠近下沿自动上移超出屏幕的窗口，靠近上沿移回",
+            WS_TABSTOP | BS_AUTOCHECKBOX, 14, 218, 424, 26, kEdgeRevealId);
+        CheckDlgButton(hwnd_, kEdgeRevealId, edgeReveal_ ? BST_CHECKED : BST_UNCHECKED);
+
+        Add(L"BUTTON", L"确定", WS_TABSTOP | BS_DEFPUSHBUTTON, 250, 256, 84, 28, kOkId);
+        Add(L"BUTTON", L"取消", WS_TABSTOP, 344, 256, 84, 28, kCancelId);
     }
 
     [[nodiscard]] std::string Collect() const {
@@ -169,6 +175,7 @@ private:
             switch (LOWORD(wParam)) {
             case kOkId:
                 modifiers_ = Collect();
+                edgeReveal_ = IsDlgButtonChecked(hwnd_, kEdgeRevealId) == BST_CHECKED;
                 accepted_ = true;
                 DestroyWindow(hwnd_);
                 return 0;
@@ -207,6 +214,7 @@ private:
     }
 
     std::string& modifiers_;
+    bool& edgeReveal_;
     DragModifiers current_;
     HWND owner_{};
     HWND hwnd_{};
@@ -217,8 +225,8 @@ private:
 
 } // namespace
 
-bool WinDragSettingsDialog::ShowModal(HWND owner, std::string& modifiers) {
-    Prompt prompt(modifiers);
+bool WinDragSettingsDialog::ShowModal(HWND owner, std::string& modifiers, bool& edgeReveal) {
+    Prompt prompt(modifiers, edgeReveal);
     return prompt.Run(owner);
 }
 
