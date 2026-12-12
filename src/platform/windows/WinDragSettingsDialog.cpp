@@ -137,7 +137,7 @@ private:
             L"只用 Alt / Ctrl 时不会安装。",
             0, 14, 156, 424, 56, kHintId);
 
-        Add(L"BUTTON", L"靠近下沿自动上移超出屏幕的窗口，靠近上沿移回",
+        Add(L"BUTTON", L"鼠标靠近上沿自动下移窗口，靠近下沿自动上移窗口",
             WS_TABSTOP | BS_AUTOCHECKBOX, 14, 218, 424, 26, kEdgeRevealId);
         CheckDlgButton(hwnd_, kEdgeRevealId, edgeReveal_ ? BST_CHECKED : BST_UNCHECKED);
 

@@ -1220,25 +1220,43 @@ void TestDragGeometry() {
         CHECK(RevealOffset({-1100, 940, -700, 1400}, monitor, work, -900, bottom) == -20);
 
         EdgeHover hover;
-        CHECK(hover.Sample(1, monitor, work, 1439, 0) == none);
-        CHECK(hover.Sample(1, monitor, work, 1439, 500) == none);
-        CHECK(hover.Sample(1, monitor, work, 800, 510) == none);
-        CHECK(hover.Sample(1, monitor, work, 1439, 520) == none);
-        CHECK(hover.Sample(1, monitor, work, 1439, 769) == none);
-        CHECK(hover.Sample(1, monitor, work, 1438, 770) == bottom);
-        CHECK(hover.Sample(1, monitor, work, 1438, 1200) == none);
-        CHECK(hover.Sample(1, monitor, work, 360, 1210) == none);
-        CHECK(hover.Sample(1, monitor, work, 360, 1460) == top);
-        CHECK(hover.Sample(1, monitor, work, 1379, 1470) == none);
-        CHECK(hover.Sample(1, monitor, work, 1379, 1720) == bottom);
-        CHECK(hover.Sample(1, monitor, work, 360, 1800) == none);
-        CHECK(hover.Sample(2, monitor, work, 360, 2070) == none);
-        CHECK(hover.Sample(2, monitor, work, 1439, 2200) == none);
-        CHECK(hover.Sample(2, {0, 0, 2560, 1440}, {0, 0, 2560, 1380}, 1439, 2500) == none);
-        CHECK(hover.Sample(2, monitor, work, 1020, 2800) == none);
-        CHECK(hover.Sample(2, monitor, work, 1439, 2900) == none);
-        CHECK(hover.Sample(2, monitor, work, 1150, 3050) == none);
-        CHECK(hover.Sample(2, monitor, work, 1150, 3350) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1439, 0) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1439, 500) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 800, 510) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1439, 520) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1439, 769) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1438, 770) == bottom);
+        CHECK(hover.Sample(1, monitor, work, -960, 1438, 1200) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 360, 1210) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 360, 1460) == top);
+        CHECK(hover.Sample(1, monitor, work, -960, 1379, 1470) == none);
+        CHECK(hover.Sample(1, monitor, work, -960, 1379, 1720) == bottom);
+        CHECK(hover.Sample(1, monitor, work, -960, 360, 1800) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 360, 2070) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 1439, 2200) == none);
+        CHECK(hover.Sample(2, {0, 0, 2560, 1440}, {0, 0, 2560, 1380}, 960, 1439, 2500) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 1020, 2800) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 1439, 2900) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 1150, 3050) == none);
+        CHECK(hover.Sample(2, monitor, work, -960, 1150, 3350) == none);
+
+        // 副屏有可见的非前台对话框。中部不查窗口，触边后才知道目标。
+        EdgeHover visible;
+        CHECK(visible.Sample(0, monitor, work, -960, 800, 0) == none);
+        CHECK(visible.Sample(7, monitor, work, -960, 367, 50) == none);
+        CHECK(visible.Sample(7, monitor, work, -960, 360, 300) == top);
+        CHECK(visible.Sample(7, monitor, work, -960, 360, 600) == none);
+        CHECK(visible.Sample(0, monitor, work, -960, 800, 700) == none);
+        CHECK(visible.Sample(7, monitor, work, -960, 1439, 800) == none);
+        CHECK(visible.Sample(7, monitor, work, -960, 1439, 1050) == bottom);
+        // 指针静止时被别的窗口盖住，不能移动被盖住的对话框或新窗口。
+        CHECK(visible.Sample(7, monitor, work, -960, 360, 1100) == none);
+        CHECK(visible.Sample(8, monitor, work, -960, 360, 1300) == none);
+        CHECK(visible.Sample(8, monitor, work, -960, 360, 1600) == none);
+        // 沿上沿横移进入目标，停留时间重新计算。
+        CHECK(visible.Sample(7, monitor, work, -800, 360, 1700) == none);
+        CHECK(visible.Sample(7, monitor, work, -800, 360, 1949) == none);
+        CHECK(visible.Sample(7, monitor, work, -800, 360, 1950) == top);
     }
 
     // --- 居中 ---

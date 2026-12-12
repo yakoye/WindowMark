@@ -80,34 +80,40 @@ Rect CenterInWorkArea(const Rect& frame, const Rect& work) {
     return Rect{left, top, left + w, top + h};
 }
 
+RevealEdge RevealEdgeAt(const Rect& monitor, const Rect& work, int y) {
+    constexpr int band = 8;
+    if (y < monitor.top || y >= monitor.bottom) return RevealEdge::None;
+    if (y >= monitor.bottom - band || (y >= work.bottom - band && y < work.bottom))
+        return RevealEdge::Bottom;
+    if (y < monitor.top + band || (y >= work.top && y < work.top + band))
+        return RevealEdge::Top;
+    return RevealEdge::None;
+}
+
 RevealEdge EdgeHover::Sample(WindowId window, const Rect& monitor, const Rect& work,
-                             int y, std::uint64_t nowMs) {
-    constexpr int band = 4;
+                             int x, int y, std::uint64_t nowMs) {
     constexpr std::uint64_t dwellMs = 250;
-    const int previous = lastY_;
+    const bool sameScreen = monitor_.left == monitor.left && monitor_.top == monitor.top &&
+                            monitor_.right == monitor.right && monitor_.bottom == monitor.bottom;
+    const auto edge = RevealEdgeAt(monitor, work, y);
+    const auto previous = RevealEdgeAt(monitor, work, lastY_);
+    const bool toward = (edge == RevealEdge::Bottom && y > lastY_) ||
+                        (edge == RevealEdge::Top && y < lastY_);
+    const bool changed = window_ != window;
+    const bool moved = x != lastX_ || y != lastY_;
+    window_ = window;
+    monitor_ = monitor;
+    lastX_ = x;
     lastY_ = y;
-    if (!window || window_ != window || monitor_.left != monitor.left ||
-        monitor_.top != monitor.top || monitor_.right != monitor.right ||
-        monitor_.bottom != monitor.bottom) {
-        window_ = window;
-        monitor_ = monitor;
+
+    if (!sameScreen || !window || edge == RevealEdge::None) {
         pending_ = RevealEdge::None;
         return RevealEdge::None;
     }
-
-    // 允许在任务栏前停下，也允许直接推到物理边缘。
-    const auto edgeAt = [&](int pos) {
-        if (pos >= monitor.bottom - band || (pos >= work.bottom - band && pos < work.bottom))
-            return RevealEdge::Bottom;
-        if (pos < monitor.top + band || (pos >= work.top && pos < work.top + band))
-            return RevealEdge::Top;
-        return RevealEdge::None;
-    };
-    const auto edge = edgeAt(y);
-    if (edge != edgeAt(previous)) {
-        const bool toward = (edge == RevealEdge::Bottom && y > previous) ||
-                            (edge == RevealEdge::Top && y < previous);
-        pending_ = toward ? edge : RevealEdge::None;
+    if (edge != previous || changed) {
+        // 沿边横移到另一个窗口也能触发。指针静止时若有新窗口盖上来，取消原来的停留。
+        const bool entered = edge != previous ? toward : moved;
+        pending_ = entered ? edge : RevealEdge::None;
         since_ = nowMs;
     }
     if (pending_ == RevealEdge::None || nowMs - since_ < dwellMs) return RevealEdge::None;

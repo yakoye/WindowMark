@@ -213,10 +213,9 @@ void CALLBACK WinDragBackend::EdgeTimerProc(HWND, UINT, UINT_PTR id, DWORD) {
 }
 
 void WinDragBackend::PollEdge() {
-    // 独立于低级鼠标钩子。静止时仅检查光标和前台，真正触边才查询窗口几何与进程。
+    // 独立于低级鼠标钩子。只有靠近边缘才查窗口，停留足够久才检查进程和几何。
     POINT pt{};
-    const HWND hwnd = GetForegroundWindow();
-    if (!hwnd || dragging_ || !GetCursorPos(&pt) ||
+    if (dragging_ || !GetCursorPos(&pt) ||
         ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) |
           GetAsyncKeyState(VK_MBUTTON)) & 0x8000)) {
         edgeHover_ = {};
@@ -231,9 +230,21 @@ void WinDragBackend::PollEdge() {
     }
     const Rect screen = ToCoreRect(info.rcMonitor);
     const Rect work = ToCoreRect(info.rcWork);
+    // 副屏对话框可能可见却不在前台。只认实际命中的根窗口，不沿 Z 序向下搜索。
+    // 物理边缘可能是任务栏，此时在同一列、工作区内侧取点。
+    if (work.height() <= 0 || pt.x < work.left || pt.x >= work.right) {
+        edgeHover_ = {};
+        return;
+    }
+    const POINT probe{pt.x, std::clamp<int>(pt.y, work.top, work.bottom - 1)};
+    const auto hitRoot = [&]() -> HWND {
+        const HWND hit = WindowFromPoint(probe);
+        return hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+    };
+    const HWND hwnd = RevealEdgeAt(screen, work, pt.y) == RevealEdge::None ? nullptr : hitRoot();
     const auto edge = edgeHover_.Sample(reinterpret_cast<WindowId>(hwnd), screen, work,
-                                        pt.y, GetTickCount64());
-    if (edge == RevealEdge::None || IsZoomed(hwnd) || !CanDrag(hwnd) ||
+                                        pt.x, pt.y, GetTickCount64());
+    if (edge == RevealEdge::None || !hwnd || IsZoomed(hwnd) || !CanDrag(hwnd) ||
         MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != monitor) return;
 
     const Rect visible = ExtendedFrame(hwnd);
@@ -244,7 +255,7 @@ void WinDragBackend::PollEdge() {
     const HMONITOR other = MonitorFromPoint(beyond, MONITOR_DEFAULTTONULL);
     if (other && other != monitor) return;
     RECT raw{};
-    if (!GetWindowRect(hwnd, &raw) || GetForegroundWindow() != hwnd) return;
+    if (!GetWindowRect(hwnd, &raw) || hitRoot() != hwnd) return;
     SetWindowPos(hwnd, nullptr, raw.left, raw.top + dy, 0, 0,
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
 }

@@ -44,14 +44,17 @@ struct DragEdges {
 
 enum class RevealEdge { None, Top, Bottom };
 
-// 光标须从屏内移向边缘。停住只触发一次，切换窗口、显示器或手动拖动时重新采样。
+[[nodiscard]] RevealEdge RevealEdgeAt(const Rect& monitor, const Rect& work, int y);
+
+// 屏内不查询窗口。进入边缘后，停留时间只算在实际命中的同一窗口上。
 class EdgeHover {
 public:
     [[nodiscard]] RevealEdge Sample(WindowId window, const Rect& monitor, const Rect& work,
-                                    int y, std::uint64_t nowMs);
+                                    int x, int y, std::uint64_t nowMs);
 private:
     WindowId window_{};
     Rect monitor_{};
+    int lastX_{};
     int lastY_{};
     RevealEdge pending_{RevealEdge::None};
     std::uint64_t since_{};
