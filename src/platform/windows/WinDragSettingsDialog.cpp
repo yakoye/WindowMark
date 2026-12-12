@@ -153,7 +153,7 @@ private:
         CheckDlgButton(hwnd_, kEdgeRevealId, edge_.enabled ? BST_CHECKED : BST_UNCHECKED);
         Add(L"BUTTON", L"边缘停留", WS_GROUP | WS_TABSTOP | BS_AUTORADIOBUTTON,
             28, 247, 175, 24, kDwellId);
-        Add(L"BUTTON", L"持续推动（联想模式）", WS_TABSTOP | BS_AUTORADIOBUTTON,
+        Add(L"BUTTON", L"持续推动", WS_TABSTOP | BS_AUTORADIOBUTTON,
             226, 247, 210, 24, kPushId);
         CheckRadioButton(hwnd_, kDwellId, kPushId, edge_.mode == EdgeMode::Push ? kPushId : kDwellId);
 
