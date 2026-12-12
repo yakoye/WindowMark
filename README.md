@@ -1,6 +1,6 @@
 # WindowMark v0.6.10
 
-单 EXE 绿色版：下载并运行 `WindowMark.exe` 即可。版本、七位提交号和构建时间见「关于」。交付文件为 `dist/v0.6.10/WindowMark.exe`。
+单 EXE 绿色版：下载并运行 `WindowMark.exe` 即可。本版构建标识为 `0.6.10 · d28c227 · 2026-12-12 14:13:00`，也可在「关于」中核对。见[发布验收记录](docs/tests/Release-0.6.10-20261212.md)。交付文件为 `dist/v0.6.10/WindowMark.exe`。
 已发布的 v0.6.3 和历史归档保留不变。后续正式发布使用 `make-package.ps1 -Release`，只交付一个 EXE，并按项目和版本双目录归档核验。
 
 构建、验收和打包默认共用 `build/current`。如要改目录，运行前设置 `WINDOWMARK_BUILD_DIR`，或向 PowerShell 脚本传入 `-BuildDir`、向验收脚本传入 `--build-dir`。运行 `python -X utf8 tools/test-single-exe.py --exe dist/v0.6.10/WindowMark.exe` 会核对版本和构建内容，并在隔离目录检查绿色版。
