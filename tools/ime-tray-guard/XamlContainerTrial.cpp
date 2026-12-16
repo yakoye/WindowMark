@@ -3,6 +3,7 @@
 #include <ole2.h>
 #include <xamlom.h>
 #include "XamlContainerProtocol.h"
+#include "LocalIslandRoots.h"
 #include "ImeGuardClientProtocol.h"
 #include "../../include/windowmark/core/ImeGuardPolicy.h"
 #include <array>
@@ -185,6 +186,16 @@ int wmain(int argc,wchar_t** argv) {
                 if(foundPid==pid){broker=found;break;}
             }
         }
+        HMODULE xaml=LoadLibraryExW(L"Windows.UI.Xaml.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if(!xaml)throw std::runtime_error("System XAML unavailable");
+        if(native && !broker) {
+            const unsigned char* entry{};
+            const HRESULT check=local_roots::Resolve(xaml,entry);
+            if(FAILED(check)) {
+                log.Write("{\"event\":\"unsupported_xaml_before_attach\",\"hr\":"+std::to_string(check)+"}");
+                return windowmark::kImeUnsupportedXaml;
+            }
+        }
         Handle nativeMarker;
         if(reuseOnly && !broker) {
             log.Write("{\"event\":\"reuse_only_no_endpoint\"}");
@@ -203,8 +214,6 @@ int wmain(int argc,wchar_t** argv) {
             nativeMarker.value=CreateEventW(nullptr,TRUE,FALSE,marker.c_str());
             if(!nativeMarker.value||GetLastError()==ERROR_ALREADY_EXISTS)throw std::runtime_error("Native process already attempted; refusing to replay all roots again");
         }
-        HMODULE xaml=LoadLibraryExW(L"Windows.UI.Xaml.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if(!xaml)throw std::runtime_error("System XAML unavailable");
         auto initialize=reinterpret_cast<decltype(&InitializeXamlDiagnosticsEx)>(GetProcAddress(xaml,"InitializeXamlDiagnosticsEx"));
         if(!initialize)throw std::runtime_error("Diagnostics API unavailable");
         SetConsoleCtrlHandler(Control,TRUE);

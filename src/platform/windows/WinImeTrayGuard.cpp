@@ -7,6 +7,7 @@
 namespace windowmark::win {
 namespace {
 constexpr wchar_t kClass[] = L"WindowMark.ImeTrayGuard.Backend";
+constexpr wchar_t kUnsupportedXamlMessage[] = L"当前 Windows XAML 组件尚未适配，已保留启用设置。请更新 WindowMark。";
 constexpr wchar_t kVersionKey[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 ULONGLONG TimeValue(FILETIME time) {
     return (static_cast<ULONGLONG>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
@@ -130,6 +131,7 @@ bool WinImeTrayGuard::Enable(bool automatic) {
     // 未确认标记存在时只能复用已有空闲端点，控制程序禁止首次附加。
     // 旧版端点的 WM_COPYDATA 会原子拒绝仍持有租约或恢复失败的会话。
     reuseOnly_ = automatic && remains;
+    hadPreviousMarker_ = remains;
     try {
         // Explorer 加载独立运行副本，避免安装目录 DLL 锁定阻塞升级/卸载。
         const auto id = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
@@ -253,7 +255,13 @@ void WinImeTrayGuard::Tick() {
     if (s.running && s.restoreFailures) Pause(L"恢复校验异常；已停止续租，请查看日志。");
     if (!s.running && hadLease_) {
         hadLease_ = false;
-        if (!reuseOnly_ && s.exitCode==8 && s.writes==0 && s.restoreFailures==0) {
+        if (s.exitCode==kImeUnsupportedXaml && s.writes==0 && s.restoreFailures==0) {
+            // 只清理本次未发起附加的标记。旧会话可能尚未完成恢复。
+            std::error_code ec;
+            if (!hadPreviousMarker_) std::filesystem::remove(marker_,ec);
+            recovering_=false;
+            message_=kUnsupportedXamlMessage;
+        } else if (!reuseOnly_ && s.exitCode==8 && s.writes==0 && s.restoreFailures==0) {
             // 控制程序确认所有连接均 ERROR_NOT_FOUND，且从未进入附加路径；可等待连接就绪再试。
             std::error_code ec;std::filesystem::remove(marker_,ec);
             if(!ec)RetryExistingEndpoint(true);
@@ -285,6 +293,11 @@ void WinImeTrayGuard::Tick() {
 }
 void WinImeTrayGuard::Check() {
     const auto reason = Compatibility();
+    if (reason.empty() && requested_ && !client_.Current().running &&
+        client_.Current().exitCode==kImeUnsupportedXaml) {
+        message_=kUnsupportedXamlMessage;
+        return;
+    }
     if (!client_.Current().running)
         message_ = reason.empty() ? L"已开放各种缩放与多屏下的主任务栏测试；启用时校验原生组件兼容性。" : reason;
 }

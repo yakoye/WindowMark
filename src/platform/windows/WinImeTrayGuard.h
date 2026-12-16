@@ -47,6 +47,7 @@ private:
     bool requested_{}, hadLease_{}, shuttingDown_{};
     bool recovering_{};
     bool reuseOnly_{};
+    bool hadPreviousMarker_{};
     unsigned reuseFailures_{};
     unsigned suspended_{};
     ULONGLONG recoverAt_{};

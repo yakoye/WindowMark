@@ -1,5 +1,7 @@
 # WindowMark v0.6.11
 
+开发版 0.6.12 增加了 Windows 11 26300.10251 的任务栏输入法占位适配。下方下载信息仍对应已发布的 0.6.11。
+
 单 EXE 绿色版：下载并运行 `WindowMark.exe` 即可。点击托盘或主面板的「关于」可核对版本、提交号和构建时间，点击「GitHub 项目主页」可打开[项目仓库](https://github.com/yakoye/WindowMark)。本版构建标识为 `0.6.11 · 5d51995 · 2026-12-12 14:33:19`。见[发布验收记录](docs/tests/Release-0.6.11-20261212.md)。交付文件为 `dist/v0.6.11/WindowMark.exe`。
 已发布的 v0.6.3 和历史归档保留不变。后续正式发布使用 `make-package.ps1 -Release`，只交付一个 EXE，并按项目和版本双目录归档核验。
 
@@ -14,6 +16,8 @@
 详见[鼠标控制说明](docs/features/Mouse-Control.md)与[0.6.5 测试记录](docs/tests/Mouse-Control-0.6.5-20261124.md)。
 
 ## 任务栏输入法占位保护与轻松提示语
+
+0.6.12 在连接前先检查系统 XAML 映像，进入 Explorer 后再校验实际加载的组件。未知映像会提示更新并保留开关。旧版若已在当前 Explorer 中连接失败，需要等资源管理器正常重建或下次登录后才能使用新组件。WindowMark 不会自动重启资源管理器。
 
 面向 Windows 10 / 11 的独立功能预研，目标是保留原生「中」「拼」消失后的空间。
 2026-10-24：Windows 11 26300.9711上已实测固定原生容器140 DIP；切入haps03后两个按钮消失，
@@ -104,7 +108,7 @@ full history.
 ## 单 EXE 绿色版
 
 后续用户下载文件统一为 **WindowMark.exe**，GitHub 附件、本机和 NAS 正式归档采用同样格式。
-当前构建版本为 0.6.11，已发布的 v0.6.3 ZIP 保留原样。
+当前构建版本为 0.6.12，已发布的 v0.6.3 ZIP 保留原样。
 
 1. 将 EXE 放到可写文件夹，双击运行；不需要解压配套 tools 或创建 portable.on。
 2. 配置固定保存在旁边的 `settings.conf`，输入法保护数据保存在 `ImeTrayGuard/`。
