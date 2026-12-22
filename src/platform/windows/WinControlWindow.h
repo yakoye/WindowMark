@@ -43,6 +43,7 @@ public:
         std::function<void()> onMouseSettings;
         std::function<void()> onToggleWheel;
         std::function<void()> onTogglePointer;
+        std::function<void()> onToggleTrail;
         std::function<void()> onToggleDrag;
         std::function<void()> onDragSettings;
         std::function<void(HRAWINPUT)> onRawMouse;
@@ -114,7 +115,11 @@ public:
     void SetEnabledState(bool enabled);
     void SetBorderState(bool enabled);
     void SetDragState(bool enabled);
-    void SetMouseState(bool wheel, bool pointer) { wheelEnabled_ = wheel; pointerEnabled_ = pointer; }
+    void SetMouseState(bool wheel, bool pointer, bool trail) {
+        wheelEnabled_ = wheel;
+        pointerEnabled_ = pointer;
+        trailEnabled_ = trail;
+    }
     void SetPinState(bool enabled);
     void SetImeGuardState(bool requested, bool active, std::wstring status, bool hints) {
         imeRequested_ = requested; imeActive_ = active; imeStatus_ = std::move(status);imeHints_ = hints;
@@ -163,7 +168,8 @@ public:
     static constexpr UINT kMouseSettingsCommand = 1050;
     static constexpr UINT kToggleWheelCommand = 1051;
     static constexpr UINT kTogglePointerCommand = 1052;
-    bool wheelEnabled_{}, pointerEnabled_{};
+    static constexpr UINT kToggleTrailCommand = 1053;
+    bool wheelEnabled_{}, pointerEnabled_{}, trailEnabled_{};
     static constexpr UINT kToggleDragCommand = 1018;
     static constexpr UINT kDragSettingsCommand = 1019;
     static constexpr UINT kDesktopShortcutCommand = 1021;

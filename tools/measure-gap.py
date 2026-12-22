@@ -307,7 +307,7 @@ for target in targets:
                           % (str(wr), r[0] - wr[0], r[1] - wr[1], wr[2] - r[2], wr[3] - r[3]))
             if near:
                 print('      -> 若这段紧挨着某个窗口，多半是它自绘了阴影或留了透明边，')
-                print('         窗口矩形比看得见的部分大。用 measure_shadow_inset.bat 量它。')
+                print('         窗口矩形比看得见的部分大。用 py tools\\auto-shadow-inset.py 量它。')
 
 if problems == 0:
     print('没发现「该有边框却没有」的地方——所有缺口都对得上真实的遮挡。')

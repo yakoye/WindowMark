@@ -77,6 +77,8 @@ private:
         // 两块屏缩放不同时，窗口跨过去而物理尺寸恰好没变的话，只比尺寸会一直用着旧屏的
         // 那份内缩量，边框就偏了。本机两屏同为 125%，这条是照着机制补的防线而非复现所得。
         UINT dpi{};
+        // 配置里写明了这个窗口的阴影，就不再自动量。
+        bool configuredShadow{};
     };
     [[nodiscard]] Rect FrameFor(HWND hwnd) const;
     mutable std::unordered_map<HWND, FrameInset> frameInsets_;
@@ -93,6 +95,7 @@ private:
     std::vector<HWINEVENTHOOK> hooks_;
     std::mutex pendingMutex_;
     std::unordered_map<WindowId, std::uint32_t> pendingBits_;
+    std::vector<WindowId> pendingActive_;   // 前台变化，按到达顺序
     std::atomic_bool wakePosted_{false};
     ULONGLONG lastGeometryDispatch_{0};
     int geometryThrottleMs_{33};

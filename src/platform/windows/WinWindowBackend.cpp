@@ -1,6 +1,7 @@
 #include "WinWindowBackend.h"
 
 #include "PinDiag.h"
+#include "WinShadowProbe.h"
 #include "WinUtil.h"
 
 #include <algorithm>
@@ -210,6 +211,14 @@ Rect WinWindowBackend::FrameFor(HWND hwnd) const {
     // 通常也会变，但不能指望——所以 DPI 自己也进缓存键。
     const UINT dpi = GetDpiForWindow(hwnd);
 
+    // 自动量到的阴影不进这份缓存：它在后台量，量完的时刻和尺寸变化无关。
+    const auto placed = [&](const FrameInset& inset) {
+        RECT rect{window.left + inset.left, window.top + inset.top, window.right + inset.right,
+                  window.bottom + inset.bottom};
+        if (!zoomed && !inset.configuredShadow) ApplyMeasuredShadow(hwnd, rect);
+        return Rect{rect.left, rect.top, rect.right, rect.bottom};
+    };
+
     auto it = frameInsets_.find(hwnd);
     // Recalibrate when the size changes: maximizing or restoring changes the inset.
     // 最大化状态也是缓存键的一部分：尺寸相同而状态不同的情况存在（手动拉到工作区大小
@@ -243,7 +252,7 @@ Rect WinWindowBackend::FrameFor(HWND hwnd) const {
             GetClassNameW(hwnd, className, static_cast<int>(std::size(className)));
             // inset 是四个方向的内缩量，和矩形的加减方向相反，所以借一个矩形来算。
             RECT probe{0, 0, width, height};
-            ApplyShadowInset(hwnd, probe, className, shadowInsets_);
+            inset.configuredShadow = ApplyShadowInset(hwnd, probe, className, shadowInsets_);
             inset.left += probe.left;
             inset.top += probe.top;
             inset.right -= width - probe.right;
@@ -258,13 +267,10 @@ Rect WinWindowBackend::FrameFor(HWND hwnd) const {
         // again. The outline is momentarily off by the frame inset, which is one tick at
         // most, rather than wrong until the user happens to resize the window.
         if (settled) frameInsets_[hwnd] = inset;
-        return Rect{window.left + inset.left, window.top + inset.top,
-                    window.right + inset.right, window.bottom + inset.bottom};
+        return placed(inset);
     }
 
-    const auto& inset = it->second;
-    return Rect{window.left + inset.left, window.top + inset.top,
-                window.right + inset.right, window.bottom + inset.bottom};
+    return placed(it->second);
 }
 
 void WinWindowBackend::Stop() noexcept {
@@ -282,6 +288,7 @@ void WinWindowBackend::Stop() noexcept {
     {
         std::lock_guard lock(pendingMutex_);
         pendingBits_.clear();
+        pendingActive_.clear();
     }
     wakePosted_ = false;
     geometryTimerArmed_.store(false);
@@ -302,6 +309,10 @@ bool WinWindowBackend::InstallHooks() {
         EVENT_OBJECT_HIDE,
         EVENT_OBJECT_LOCATIONCHANGE,
         EVENT_OBJECT_NAMECHANGE,
+        // 切虚拟桌面、UWP 窗口出现和收起只改 cloak，不发 SHOW / HIDE。不订阅的话边框要等
+        // 看门狗对账（最长约十秒）才跟上。
+        EVENT_OBJECT_CLOAKED,
+        EVENT_OBJECT_UNCLOAKED,
     };
     // 这里**没有** EVENT_OBJECT_REORDER，加过又去掉了。实测两件事：
     //   1. 它 20 秒只来 1 次，而且 objectId 是 OBJID_CLIENT、发自桌面的子窗口，
@@ -309,7 +320,7 @@ bool WinWindowBackend::InstallHooks() {
     //      门都进不来，加了纯属死代码。
     //   2. 更根本的是：程序化地把窗口置顶 / 取消置顶 / 压到最底，这三种纯 z 序变化
     //      **不产生任何 WinEvent**。逐一试过上面所有事件，目标窗口一条都没发出来。
-    // 所以 z 序只能靠轮询兜住，见 WinBorderBackend::ResyncZOrder。
+    // 所以 z 序只能靠轮询兜住，见 WinBorderBackend::Resync。
 
     for (DWORD event : events) {
         HWINEVENTHOOK hook = SetWinEventHook(event, event, nullptr, WinEventProc, 0, 0, flags);
@@ -485,7 +496,7 @@ void CALLBACK WinWindowBackend::WinEventProc(
     // our own windows never reach this callback, and asking would cost a system call
     // on every surviving event.
 
-    if (event >= EVENT_OBJECT_CREATE && event <= EVENT_OBJECT_NAMECHANGE) {
+    if (event >= EVENT_OBJECT_CREATE) {
         if (!self->IsTopLevel(hwnd)) return;
     }
 
@@ -502,6 +513,8 @@ void CALLBACK WinWindowBackend::WinEventProc(
         break;
     case EVENT_OBJECT_SHOW:
     case EVENT_OBJECT_HIDE:
+    case EVENT_OBJECT_CLOAKED:
+    case EVENT_OBJECT_UNCLOAKED:
     case EVENT_SYSTEM_MINIMIZESTART:
     case EVENT_SYSTEM_MINIMIZEEND:
         kind = WindowEventKind::VisibilityChanged;
@@ -526,7 +539,14 @@ void CALLBACK WinWindowBackend::WinEventProc(
 void WinWindowBackend::EnqueueEvent(WindowId id, WindowEventKind kind) {
     {
         std::lock_guard lock(pendingMutex_);
-        pendingBits_[id] |= Bit(kind);
+        if (kind == WindowEventKind::ActiveChanged) {
+            // 前台事件之间的先后就是全部信息：最后到的那个才是现在的前台。pendingBits_ 是
+            // 无序表，放进去一起交付会乱序，快速连切时活动颜色就停在错的窗口上。
+            std::erase(pendingActive_, id);
+            pendingActive_.push_back(id);
+        } else {
+            pendingBits_[id] |= Bit(kind);
+        }
     }
 
     // Location-change can fire hundreds of times per second while dragging.
@@ -609,6 +629,11 @@ void WinWindowBackend::EmitPending(bool includeGeometry) {
             if (bits == 0U) it = pendingBits_.erase(it);
             else ++it;
         }
+        // 放在最后：同一批里刚出现的窗口要先被收进来，前台事件才认得它。
+        for (const WindowId id : pendingActive_) {
+            events.push_back({WindowEventKind::ActiveChanged, id});
+        }
+        pendingActive_.clear();
     }
 
     if (includeGeometry) lastGeometryDispatch_ = GetTickCount64();

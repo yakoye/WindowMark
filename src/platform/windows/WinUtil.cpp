@@ -312,9 +312,9 @@ std::vector<ShadowInset> ParseShadowInsets(const std::vector<std::string>& entri
     return out;
 }
 
-void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
+bool ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
                       const std::vector<ShadowInset>& insets) {
-    if (insets.empty() || className == nullptr) return;
+    if (insets.empty() || className == nullptr) return false;
     for (const auto& shadow : insets) {
         if (shadow.className != className) continue;
         if (!shadow.executable.empty()) {
@@ -332,8 +332,9 @@ void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
             rect.right -= shadow.right;
             rect.bottom -= shadow.bottom;
         }
-        return;
+        return true;
     }
+    return false;
 }
 
 static bool EligibleWindow(HWND hwnd, const std::vector<std::wstring>& alsoExclude,
@@ -512,7 +513,8 @@ void PurgeAllUserData() {
     const auto root = InstalledExePath().parent_path();
     if (root.empty()) return;
     // 只清理明确属于本程序的条目，绝不递归删除 EXE 所在目录。
-    for (const auto* name : {L"settings.conf", L"diag.on", L"diag.log", L"startup.log", L"ImeTrayGuard", L".runtime"}) {
+    for (const auto* name : {L"settings.conf", L"diag.on", L"diag.log", L"startup.log", L"ImeTrayGuard", L".runtime",
+                             L"mouse-speed.restore", L"pointer-arrow.restore"}) {
         ec.clear();
         std::filesystem::remove_all(root / name, ec);
     }

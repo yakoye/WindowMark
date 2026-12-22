@@ -10,7 +10,9 @@
 - 指针调节：点击启用/关闭。
 - 鼠标设置…：在一个面板中调整两项参数，也可分别开关。
 
-两项默认关闭。子项启用时对应打勾，任意子项实际运行时父级鼠标控制打勾。主面板提供鼠标控制按钮。
+- 鼠标拖尾：开关尾线和同色箭头。
+
+三项默认关闭。子项启用时对应打勾，任意子项实际运行时父级鼠标控制打勾。主面板提供鼠标控制按钮。
 
 滚轮默认 50 毫秒，觉得快可用 80 或 100；可设 1–1000。上下左右四个方向各自计时，首次及方向切换立即响应；持续滚动只以已放行时间为基准，避免全部被吞掉。不超过一格的事件直接限频放行，保留精细滚动；多格事件在回调结束后规范化为一格，过期 250 毫秒不补发。垂直滚轮、水平滚轮都处理；Ctrl、Shift 状态保持原样。因此启用时也会影响 Ctrl+滚轮缩放。此设置作用于当前桌面可监听的全部滚轮，不按硬件或 ToDesk 进程区分。
 
@@ -41,3 +43,21 @@ mouse.pointer_speed=10
 - [低级鼠标事件](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct)
 
 真实手机 ToDesk 和 M720 的使用效果仍需设备链路验收；自动测试不会冒充该场景已验证。
+
+## 鼠标拖尾
+
+算法移植自独立小工具「丝线指针」（SilkPointer 2.8），在 `src/core/PointerTrail.cpp`，窗口和系统光标在 `src/platform/windows/WinPointerTrail.cpp`。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `mouse.trail_enabled` | false | 总开关 |
+| `mouse.trail_color` | system | `system`（辅助功能里的指针颜色）/ `blue` / `cyan` / `rose` / `purple` / `orange` / `red` / `white` / `black` / `invert`，或 `#RRGGBB` |
+| `mouse.trail_arrow` | true | 箭头换成同色；false 只画尾线，不动系统箭头 |
+| `mouse.trail_arrow_shape` | vertical | `vertical` / `diagonal` / `sharp45` / `pointed` / `classic-vertical` |
+| `mouse.trail_arrow_size` | 50 | 百分比，25–150 |
+
+- 尾线在单独的线程里画，每 8 毫秒一帧。静止时降到 16 毫秒查一次位置，指针隐藏时降到 60 毫秒。
+- 替换箭头是全系统的改动。替换前先在程序目录写 `pointer-arrow.restore`，恢复成功后删除；异常退出时这个文件会留下，下次启动据此恢复。
+- 只替换普通箭头，文本光标、手形和等待圈不变。
+- 独立版「丝线指针」在运行时不启用，先从它的托盘菜单退出。
+- 远程桌面和截图里可能看不到尾线，取决于远程工具是否采集分层窗口。

@@ -625,6 +625,9 @@ void CollectBorders(const Settings& settings, const std::vector<RunningCopy>& ru
     const auto excludeClasses = ToWide(plan.tracking.excludeClasses);
     const auto forceInclude = ToWide(plan.tracking.forceIncludeClasses);
 
+    // 自绘阴影在后台量，第一份快照只是安排测量，等它量完再取真正要用的那份。
+    (void)win::CaptureDesktop(shadowInsets, treatAsTopmost);
+    Sleep(400);
     const win::DesktopSnapshot snapshot = win::CaptureDesktop(shadowInsets, treatAsTopmost);
     const ScreenGrab grab;
 

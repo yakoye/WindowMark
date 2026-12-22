@@ -311,7 +311,11 @@ std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
                         visible = ClipSegments(units, occluders);
                         // 其余窗口一律再减一次前台矩形——理由同上，只是方向相反：
                         // 前台一定在最前，它盖住的地方不该有别人的边框。
-                        if (hasForeground) {
+                        //
+                        // 置顶窗口例外：能走到这里的前台都不是置顶的（见上面算
+                        // foregroundRect 处），置顶窗口按定义就在它上面。不排除的话，
+                        // 钉住的窗口压在当前窗口上时，重叠的那段边框会整条消失。
+                        if (hasForeground && !entry.topmost) {
                             visible = ClipSegments(visible, {foregroundRect});
                         }
                     }

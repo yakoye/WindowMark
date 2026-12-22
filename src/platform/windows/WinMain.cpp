@@ -412,7 +412,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             draft.drag.enabled = now.drag.enabled;
             coordinator.UpdateSettings(draft);
             control.SetBorderState(coordinator.CurrentSettings().border.enabled);
-            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
     control.SetDragState(coordinator.CurrentSettings().drag.enabled);
             control.SetPinState(coordinator.CurrentSettings().pin.enabled);
             if (reapplyHotkey) reapplyHotkey();
@@ -717,19 +717,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (!mouseControl.Apply(value, error)) {
             std::wstring rollback;
             mouseControl.Apply(before.mouse, rollback);
-            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
             MessageBoxW(nullptr, (error + rollback).c_str(), L"鼠标控制", MB_OK | MB_ICONERROR);
             return;
         }
         auto next = before; next.mouse = value;
         if (!windowmark::Settings::Save(settingsPath, next)) {
             std::wstring rollback; mouseControl.Apply(before.mouse, rollback);
-            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
             MessageBoxW(nullptr, L"保存鼠标设置失败，本次更改未保留。", L"鼠标控制", MB_OK | MB_ICONERROR);
             return;
         }
         coordinator.UpdateSettings(next);
-        control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+        control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
     };
     handlers.onMouseSettings = [&]() {
         exclusive([&]() {
@@ -742,6 +742,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
     handlers.onTogglePointer = [&]() {
         auto value = coordinator.CurrentSettings().mouse; value.pointerEnabled = !mouseControl.PointerActive(); applyMouse(value);
+    };
+    handlers.onToggleTrail = [&]() {
+        auto value = coordinator.CurrentSettings().mouse; value.trail.enabled = !mouseControl.TrailActive(); applyMouse(value);
     };
     handlers.onShowPanel = [&]() {
         using Action = windowmark::win::HomeAction;
@@ -891,7 +894,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // so the about box was showing the generic blue "i" instead of the app's own.
         const std::wstring content =
             std::wstring(L"窗口书签、边框、置顶与拖动\n"
-                         L"鼠标控制、任务栏输入法占位保护与剪贴板守护\n\n"
+                         L"鼠标控制与拖尾、任务栏输入法占位保护与剪贴板守护\n\n"
                          L"作者：yakoye\n"
                          L"邮箱：yuxiang_163com@163.com\n\n"
                          L"程序位置：\n") +
@@ -1041,7 +1044,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // 书签这一项以前漏了：托盘里它的初值写死是「开」，配置里关着也照样打勾。
     control.SetEnabledState(coordinator.CurrentSettings().drawer.enabled);
     control.SetBorderState(coordinator.CurrentSettings().border.enabled);
-    control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+    control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
     control.SetDragState(coordinator.CurrentSettings().drag.enabled);
     control.SetPinState(coordinator.CurrentSettings().pin.enabled);
 
@@ -1141,7 +1144,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             coordinator.WatchdogTick();
             // 每分钟一条心跳（只在诊断打开时写）。没有它就分不清「看门狗跑着而且一切正常」
             // 和「看门狗自己也停了」——而后者恰恰是要防的那类故障的一种。
-            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive());
+            control.SetMouseState(mouseControl.WheelActive(), mouseControl.PointerActive(), mouseControl.TrailActive());
             static bool wheelFailureShown = false;
             if (mouseControl.WheelFailed() && !wheelFailureShown) {
                 control.ShowBalloon(L"滚轮调节已停止", L"系统拒绝重发滚轮输入，监听已解除。可以检查目标程序权限后重新启用。");

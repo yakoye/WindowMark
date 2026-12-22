@@ -94,6 +94,14 @@ std::vector<Rect> ClipToBounds(const std::vector<Rect>& segments, const Rect& bo
     return out;
 }
 
+ProbeHit ClassifyProbe(bool hitNothing, bool hitSelf, std::optional<std::size_t> hitIndex,
+                       std::size_t index) {
+    if (hitSelf) return ProbeHit::Self;
+    if (hitNothing) return ProbeHit::Below;
+    if (!hitIndex.has_value()) return ProbeHit::Above;
+    return *hitIndex < index ? ProbeHit::Above : ProbeHit::Below;
+}
+
 bool PassesMouseThrough(bool layered, bool transparentStyle, bool enabled,
                         bool treatAsTopmost, const std::vector<ProbeHit>& probes) {
     if (treatAsTopmost) return false;

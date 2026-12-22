@@ -55,6 +55,7 @@ bool WinControlWindow::Start(Handlers handlers) {
         {L"onMouseSettings", static_cast<bool>(handlers_.onMouseSettings)},
         {L"onToggleWheel", static_cast<bool>(handlers_.onToggleWheel)},
         {L"onTogglePointer", static_cast<bool>(handlers_.onTogglePointer)},
+        {L"onToggleTrail", static_cast<bool>(handlers_.onToggleTrail)},
         {L"onToggleAll", static_cast<bool>(handlers_.onToggleAll)},
         {L"onToggleDrag", static_cast<bool>(handlers_.onToggleDrag)},
         {L"onRawMouse", static_cast<bool>(handlers_.onRawMouse)},
@@ -720,9 +721,10 @@ void WinControlWindow::ShowMenu() {
     if (mouse) {
         AppendMenuW(mouse, MF_STRING | (wheelEnabled_ ? MF_CHECKED : MF_UNCHECKED), kToggleWheelCommand, L"滚轮调节");
         AppendMenuW(mouse, MF_STRING | (pointerEnabled_ ? MF_CHECKED : MF_UNCHECKED), kTogglePointerCommand, L"指针调节");
+        AppendMenuW(mouse, MF_STRING | (trailEnabled_ ? MF_CHECKED : MF_UNCHECKED), kToggleTrailCommand, L"鼠标拖尾");
         AppendMenuW(mouse, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(mouse, MF_STRING, kMouseSettingsCommand, L"鼠标设置...");
-        AppendMenuW(menu, MF_POPUP | ((wheelEnabled_ || pointerEnabled_) ? MF_CHECKED : MF_UNCHECKED),
+        AppendMenuW(menu, MF_POPUP | ((wheelEnabled_ || pointerEnabled_ || trailEnabled_) ? MF_CHECKED : MF_UNCHECKED),
                     reinterpret_cast<UINT_PTR>(mouse), L"鼠标控制");
     }
 
@@ -968,6 +970,7 @@ LRESULT WinControlWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
         case kMouseSettingsCommand: handler = &handlers_.onMouseSettings; break;
         case kToggleWheelCommand: handler = &handlers_.onToggleWheel; break;
         case kTogglePointerCommand: handler = &handlers_.onTogglePointer; break;
+        case kToggleTrailCommand: handler = &handlers_.onToggleTrail; break;
         case kToggleDragCommand:     handler = &handlers_.onToggleDrag; break;
         case kDragSettingsCommand:   handler = &handlers_.onDragSettings; break;
         case kDragExcludeCommand:    handler = &handlers_.onDragExcludeApps; break;

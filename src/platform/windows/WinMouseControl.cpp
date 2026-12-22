@@ -64,6 +64,7 @@ bool WinMouseControl::RestorePointer() {
     return true;
 }
 bool WinMouseControl::Recover(std::wstring& error) {
+    if (!trail_.Recover(error)) return false;
     if (original_) return true;
     std::error_code ec;
     if (!std::filesystem::exists(journal_, ec)) {
@@ -80,6 +81,14 @@ bool WinMouseControl::Recover(std::wstring& error) {
     return true;
 }
 bool WinMouseControl::Apply(const MouseSettings& settings, std::wstring& error) {
+    // 三项互相独立：一项没生效不该连累另外两项。
+    std::wstring trailError;
+    const bool applied = ApplyWheelAndSpeed(settings, error);
+    const bool trailed = trail_.Apply(settings.trail, trailError);
+    if (!trailed) error += (error.empty() ? L"" : L"\n") + trailError;
+    return applied && trailed;
+}
+bool WinMouseControl::ApplyWheelAndSpeed(const MouseSettings& settings, std::wstring& error) {
     if (!RestorePointer()) { error = L"恢复原指针速度失败。"; return false; }
     const int next = settings.wheelEnabled ? std::clamp(settings.wheelIntervalMs, 1, 1000) : 0;
     if (next != interval_ || (next && !WheelActive())) {

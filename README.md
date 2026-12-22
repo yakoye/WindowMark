@@ -9,10 +9,12 @@
 
 ## 鼠标控制
 
-托盘右键 → **鼠标控制** → 滚轮调节 / 指针调节。两个开关互相独立，默认都关闭；启用的子项打勾，任一启用时父级也打勾。
+托盘右键 → **鼠标控制** → 滚轮调节 / 指针调节 / 鼠标拖尾。三个开关互相独立，默认都关闭；启用的子项打勾，任一启用时父级也打勾。
 点击「鼠标设置…」打开统一面板。滚轮默认 50 毫秒，觉得快可改 80 或 100；指针使用 Windows 的 1–20 速度。
 关闭指针调节或正常退出会恢复原速度。远程绝对坐标移动可能不受 Windows 速度影响，需要设备实测。
 无需 AutoHotkey，配置与恢复记录保存在 EXE 同目录。主面板、托盘提示和关于窗口显示「版本号 · 7 位提交号 · 构建时间」。
+鼠标拖尾让指针后面跟一条同色的细线，停手即收。颜色默认跟随 Windows 辅助功能里的指针颜色，箭头可以一起换色，也可以保持原样。
+
 详见[鼠标控制说明](docs/features/Mouse-Control.md)与[0.6.5 测试记录](docs/tests/Mouse-Control-0.6.5-20261124.md)。
 
 ## 任务栏输入法占位保护与轻松提示语
@@ -786,7 +788,8 @@ tracking.treat_as_topmost_classes=
 # 自绘阴影内缩，格式 类名:左,上,右,下，多个用 | 分隔。
 # GTK 这类应用把投影画在自己的窗口矩形里，那圈边距透明且没有任何 Windows 接口能报出来，
 # 于是边框看起来离窗口很远。最大化时自动忽略。
-# 双击 measure_shadow_inset.bat 可以量出该填什么。
+# 用 UpdateLayeredWindow 自绘的窗口会自动测量，不用填；填了以这里为准。
+# 其余的用 py tools\auto-shadow-inset.py 量出该填什么。
 tracking.shadow_insets=
 
 # Filled automatically when apps are unchecked in the selection panel.

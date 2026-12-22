@@ -79,6 +79,16 @@ int main() {
         CHECK(control.WheelActive()); CHECK(!control.PointerActive());
         value.wheelEnabled=false; CHECK(control.Apply(value,error));
         CHECK(!control.WheelActive());
+        // 只画尾线，不换系统箭头：箭头是全系统的，测试不该动用户正在用的那个。
+        value.trail.enabled=true; value.trail.arrow=false;
+        if (const HANDLE other=OpenEventW(SYNCHRONIZE,FALSE,L"Local\\SilkPointer.Exit.87bc41")) {
+            CloseHandle(other); CHECK(!control.Apply(value,error) && !control.TrailActive() && !error.empty());
+        } else {
+            CHECK(control.Apply(value,error)); CHECK(control.TrailActive());
+            CHECK(!std::filesystem::exists(dir/L"pointer-arrow.restore"));
+            Sleep(120); CHECK(control.TrailActive());
+        }
+        value.trail.enabled=false; error.clear(); CHECK(control.Apply(value,error)); CHECK(!control.TrailActive());
     }
     int after{}; CHECK(SystemParametersInfoW(SPI_GETMOUSESPEED,0,&after,0)); CHECK(after==current);
     { std::ofstream out(dir/L"mouse-speed.restore"); out<<current<<' '<<current; }

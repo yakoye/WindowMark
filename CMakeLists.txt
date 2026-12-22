@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(WindowMark VERSION 0.6.12 LANGUAGES CXX)
+project(WindowMark VERSION 0.7.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,8 +45,10 @@ add_library(windowmark_core STATIC
     src/core/LayoutEngine.cpp
     src/core/MagneticDock.cpp
     src/core/PinRegistry.cpp
+    src/core/PointerTrail.cpp
     src/core/PreviewStack.cpp
     src/core/Settings.cpp
+    src/core/ShadowMeasure.cpp
     src/core/Types.cpp
 )
 
@@ -134,6 +136,7 @@ if(WIN32)
         src/shared/EmbeddedTools.cpp
         src/platform/windows/WinMouseControl.cpp
         src/platform/windows/WinMouseSettings.cpp
+        src/platform/windows/WinPointerTrail.cpp
         src/platform/windows/WinImeTrayGuard.cpp
         tools/ime-tray-guard/ImeGuardClient.cpp
         src/platform/windows/WinMain.cpp
@@ -155,6 +158,7 @@ if(WIN32)
         src/platform/windows/WinRenameDialog.cpp
         src/platform/windows/WinSelectionDialog.cpp
         src/platform/windows/WinSettingsDialog.cpp
+        src/platform/windows/WinShadowProbe.cpp
         src/platform/windows/WinUtil.cpp
         # 安装和卸载是 WindowMark.exe 自己的两个模式（--install / --uninstall），不再有
         # 独立的安装程序 exe。发布包里只有一个 exe，用户不用猜该双击哪个。
@@ -249,6 +253,7 @@ if(WIN32)
         src/tools/DiagMain.cpp
         src/platform/windows/WinDesktopSnapshot.cpp
         src/platform/windows/WinBorderPlan.cpp
+        src/platform/windows/WinShadowProbe.cpp
         src/platform/windows/WinUtil.cpp
         ${WINDOWMARK_RC}
     )
@@ -354,10 +359,12 @@ if(WINDOWMARK_BUILD_TESTS)
             target_compile_options(windowmark_about_link_tests PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
         endif()
         add_test(NAME windowmark_about_link_tests COMMAND windowmark_about_link_tests)
-        add_executable(windowmark_border_overlay_tests tests/border_overlay_tests.cpp)
+        add_executable(windowmark_border_overlay_tests tests/border_overlay_tests.cpp
+            src/platform/windows/WinBorderPlan.cpp src/platform/windows/WinUtil.cpp
+            src/platform/windows/WinShadowProbe.cpp)
         target_include_directories(windowmark_border_overlay_tests PRIVATE include src/platform/windows src/shared)
         target_compile_definitions(windowmark_border_overlay_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-        target_link_libraries(windowmark_border_overlay_tests PRIVATE windowmark_core user32 gdi32 dwmapi)
+        target_link_libraries(windowmark_border_overlay_tests PRIVATE windowmark_core user32 gdi32 dwmapi shell32 ole32 advapi32)
         if(MSVC)
             target_compile_options(windowmark_border_overlay_tests PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
         endif()
@@ -380,10 +387,11 @@ if(WINDOWMARK_BUILD_TESTS)
         endif()
         add_test(NAME windowmark_drag_dialog_tests COMMAND windowmark_drag_dialog_tests)
         set_tests_properties(windowmark_drag_dialog_tests PROPERTIES TIMEOUT 15)
-        add_executable(windowmark_mouse_tests tests/mouse_tests.cpp src/platform/windows/WinMouseControl.cpp)
+        add_executable(windowmark_mouse_tests tests/mouse_tests.cpp src/platform/windows/WinMouseControl.cpp
+            src/platform/windows/WinPointerTrail.cpp)
         target_include_directories(windowmark_mouse_tests PRIVATE include src/platform/windows)
         target_compile_definitions(windowmark_mouse_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-        target_link_libraries(windowmark_mouse_tests PRIVATE windowmark_core user32)
+        target_link_libraries(windowmark_mouse_tests PRIVATE windowmark_core user32 gdi32 advapi32)
         if(MSVC)
             target_compile_options(windowmark_mouse_tests PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
         endif()

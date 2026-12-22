@@ -10,8 +10,11 @@
 #include "windowmark/core/MagneticDock.h"
 #include "windowmark/core/PreviewStack.h"
 #include "windowmark/core/PinRegistry.h"
+#include "windowmark/core/PointerTrail.h"
 #include "windowmark/core/Settings.h"
+#include "windowmark/core/ShadowMeasure.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -2228,6 +2231,19 @@ void TestPassesMouseThrough() {
     CHECK(!PassesMouseThrough(true, false, true, false, {A, A, A, A, A}));
     CHECK(!PassesMouseThrough(true, false, true, false, {}));
 
+    // 命中点的分类：不在快照里的窗口是系统弹出层或自家书签条，不能当成「穿过去了」。
+    // 点任务栏输入法按钮时铺满全屏的 Shell_InputSwitchDismissOverlay 就是这种。
+    using windowmark::ClassifyProbe;
+    CHECK(ClassifyProbe(false, true, 3, 3) == S);
+    CHECK(ClassifyProbe(true, false, std::nullopt, 3) == B);
+    CHECK(ClassifyProbe(false, false, 1, 3) == A);
+    CHECK(ClassifyProbe(false, false, 5, 3) == B);
+    CHECK(ClassifyProbe(false, false, std::nullopt, 3) == A);
+    {
+        const std::vector<ProbeHit> underFlyout(5, ClassifyProbe(false, false, std::nullopt, 0));
+        CHECK(!PassesMouseThrough(true, false, true, false, underFlyout));
+    }
+
     // 被禁用的分层窗口：命中测试本来就跳过禁用窗口，测出「穿过去」不可信
     CHECK(!PassesMouseThrough(true, false, false, false, {B, B, B, B, B}));
 }
@@ -2743,6 +2759,174 @@ void TestMergeIntoGroupOf() {
     CHECK(overlays.last.size() == before);
 }
 
+// 尾线：移动时出现并以指针为头，停下后消失，大幅跳跃（远程桌面切换、多屏传送）不拉长线。
+void TestPointerTrail() {
+    PointerTrail trail(1.0F);
+    double now = 1000;
+    CHECK(trail.Step({100, 100}, now).width() == 0);   // 第一帧只有一个点
+    Rect rect;
+    for (int i = 1; i <= 20; ++i) {
+        now += 8;
+        rect = trail.Step({100.0F + static_cast<float>(i) * 12.0F, 100.0F}, now);
+    }
+    CHECK(rect.width() > 40);
+    CHECK(rect.width() <= trail.Side() && rect.height() <= trail.Side());
+    CHECK(rect.left <= 340 && rect.right > 340 && rect.top < 100 && rect.bottom > 100);
+
+    const auto& pixels = trail.Render(0x1554E8);
+    CHECK(pixels.size() == static_cast<std::size_t>(rect.width()) *
+                               static_cast<std::size_t>(rect.height()));
+    const auto alphaAt = [&](int x, int y) {
+        return pixels[static_cast<std::size_t>(y - rect.top) *
+                          static_cast<std::size_t>(rect.width()) +
+                      static_cast<std::size_t>(x - rect.left)] >> 24;
+    };
+    CHECK(alphaAt(334, 100) > 200);                         // 头部接近实色
+    CHECK(alphaAt(334, 100) > alphaAt(rect.left + 12, 100)); // 往尾部变淡
+    CHECK(alphaAt(334, rect.top) == 0);
+    for (const std::uint32_t p : pixels) {                  // 预乘：任何分量都不超过 alpha
+        const std::uint32_t a = p >> 24;
+        CHECK(((p >> 16) & 0xFFU) <= a && ((p >> 8) & 0xFFU) <= a && (p & 0xFFU) <= a);
+    }
+
+    // 停住：四分之一秒左右就该收干净，之后一直是空的。
+    int visible = 0;
+    for (int i = 0; i < 60; ++i) {
+        now += 8;
+        if (trail.Step({340, 100}, now).width() > 0) ++visible;
+    }
+    CHECK(visible > 5 && visible < 35);
+    CHECK(trail.Step({340, 100}, now + 8).width() == 0);
+    CHECK(trail.Render(0x1554E8).empty());
+
+    // 传送：不画线。
+    CHECK(trail.Step({3000, 1500}, now + 16).width() == 0);
+
+    // 急转弯、画圈、原地抖动都不能超出画布或算出坏坐标。
+    now += 1000;
+    for (int i = 0; i < 2000; ++i) {
+        now += 8;
+        const double turn = i * 0.21;
+        const double radius = 5.0 + (i % 300);
+        const PointF at{static_cast<float>(std::lround(900 + radius * std::cos(turn))),
+                        static_cast<float>(std::lround(600 + radius * std::sin(turn * 1.7)))};
+        const Rect box = trail.Step(at, now);
+        CHECK(box.width() >= 0 && box.width() <= trail.Side() && box.height() <= trail.Side());
+        if (box.width() > 0) CHECK(!trail.Render(0xFFFFFF).empty());
+    }
+}
+
+void TestTrailArrow() {
+    for (const ArrowShape shape : {ArrowShape::Diagonal, ArrowShape::Vertical, ArrowShape::Sharp45,
+                                   ArrowShape::Pointed, ArrowShape::ClassicVertical}) {
+        CHECK(ParseArrowShape(ToString(shape)) == shape);
+        for (const int n : {32, 64, 160, 256}) {
+            const auto pixels = RasterArrow(0x1554E8, n, 100, shape, {}, 0);
+            CHECK(pixels.size() == static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
+            const auto side = static_cast<std::size_t>(n);
+            const auto pin = static_cast<std::size_t>(ArrowPin(n));
+            // 热点落在箭尖上，画布右下角是空的，里面有实心的主色。
+            CHECK((pixels[pin * side + pin] >> 24) > 0);
+            CHECK((pixels[side * side - 1] >> 24) == 0);
+            CHECK(std::count(pixels.begin(), pixels.end(), 0xFF1554E8U) > n / 4);
+        }
+    }
+
+    // 生成的 .cur：各图层首尾相接，正好填满文件；自己写的自己读得回来。
+    const auto file = BuildCursorFile({0x1554E8, false}, {32, 64, 256}, 50, ArrowShape::Sharp45, {}, 0);
+    const auto images = ParseNativeArrow(file);
+    CHECK(images.size() == 3);
+    CHECK(images[0].side == 32 && images[1].side == 64 && images[2].side == 256);
+    CHECK(images[1].hotX == ArrowPin(64) && images[1].hotY == ArrowPin(64));
+    CHECK(images[1].pixels == RasterArrow(0x1554E8, 64, 50, ArrowShape::Sharp45, {}, 0));
+    // 直边款优先用系统图形；换色后边缘覆盖率还在，主色变成新的。
+    const auto recolored = RasterArrow(0xE62D42, 64, 50, ArrowShape::Vertical, images, 0x1554E8);
+    CHECK(std::any_of(recolored.begin(), recolored.end(),
+                      [](std::uint32_t p) { return p == 0xFFE62D42U; }));
+    // 坏文件不能读越界。
+    for (std::size_t cut = 0; cut < file.size(); cut += 97) {
+        const auto part = ParseNativeArrow({file.begin(), file.begin() + static_cast<std::ptrdiff_t>(cut)});
+        CHECK(part.size() < 3);
+    }
+    const auto invert = BuildCursorFile({0, true}, {32}, 50, ArrowShape::Vertical, {}, 0);
+    CHECK(invert.size() == 6U + 16U + 48U + 2U * 32U * 4U);
+
+    CHECK(ParseTrailInk("system", 0x123456).color == 0x123456);
+    CHECK(ParseTrailInk("#aBcDeF", 0).color == 0xABCDEF);
+    CHECK(ParseTrailInk("invert", 0).invert);
+    CHECK(IsTrailColor("purple") && IsTrailColor("#001122"));
+    CHECK(!IsTrailColor("#00112") && !IsTrailColor("#00112G") && !IsTrailColor("pink"));
+}
+
+void TestTrailSettings() {
+    const auto path = std::filesystem::temp_directory_path() / "windowmark-trail-test.conf";
+    Settings settings;
+    CHECK(!settings.mouse.trail.enabled);   // 和滚轮、指针一样默认关闭
+    settings.mouse.trail = {true, false, "#1A2B3C", "sharp45", 125};
+    CHECK(Settings::Save(path, settings));
+    CHECK(Settings::LoadOrCreate(path).mouse.trail == settings.mouse.trail);
+    {
+        std::ofstream out(path);
+        out << "mouse.trail_color=pink\nmouse.trail_arrow_shape=star\nmouse.trail_arrow_size=9000\n";
+    }
+    const auto bad = Settings::LoadOrCreate(path).mouse.trail;
+    CHECK(bad.color == "system" && bad.arrowShape == "vertical" && bad.arrowPercent == 150);
+    std::filesystem::remove(path);
+}
+
+void TestShadowMeasure() {
+    // 照 Chatterfly 设置页的实测数据造一张图：964x764，阴影 32,28,32,36，合成到黑底后
+    // 最亮 3/255，界面边缘第一个像素 0xDCDDDF。
+    constexpr int kW = 964, kH = 764;
+    const auto paint = [](ShadowMargins m, std::uint32_t shadow, std::uint32_t body) {
+        std::vector<std::uint32_t> px(static_cast<std::size_t>(kW) * kH, 0xFF000000U);
+        for (int y = 0; y < kH; ++y) {
+            for (int x = 0; x < kW; ++x) {
+                const bool inside = x >= m.left && x < kW - m.right && y >= m.top && y < kH - m.bottom;
+                const bool nearby = x >= m.left - 8 && x < kW - m.right + 8 && y >= m.top - 4 &&
+                                    y < kH - m.bottom + 12;
+                if (inside) px[static_cast<std::size_t>(y) * kW + x] = body;
+                else if (nearby) px[static_cast<std::size_t>(y) * kW + x] = shadow;
+            }
+        }
+        return px;
+    };
+    const auto read = [](const std::vector<std::uint32_t>& px) {
+        return MeasureShadowOnBlack(px.data(), kW, kH, kW, 64);
+    };
+    const ShadowMargins real{32, 28, 32, 36};
+    auto light = read(paint(real, 0xFF030303U, 0xFFE8E9EBU));
+    CHECK(light.verdict == ShadowVerdict::Found && light.margins == real);
+    // 深色主题的界面照样比阴影亮。
+    auto dark = read(paint(real, 0xFF030303U, 0xFF202020U));
+    CHECK(dark.verdict == ShadowVerdict::Found && dark.margins == real);
+    // 没有阴影，内容画到边。
+    CHECK(read(paint({0, 0, 0, 0}, 0xFF000000U, 0xFFE8E9EBU)).verdict == ShadowVerdict::None);
+    // 还没画出来，或者界面本身是黑的。
+    CHECK(read(paint(real, 0xFF000000U, 0xFF000000U)).verdict == ShadowVerdict::Unknown);
+    // 比最深的查找范围还厚；只有一侧是黑的；左右不对称——都不能收。
+    CHECK(read(paint({100, 100, 100, 100}, 0xFF000000U, 0xFFFFFFFFU)).verdict == ShadowVerdict::Unknown);
+    CHECK(read(paint({40, 0, 0, 0}, 0xFF000000U, 0xFFFFFFFFU)).verdict == ShadowVerdict::Unknown);
+    CHECK(read(paint({40, 20, 20, 20}, 0xFF000000U, 0xFFFFFFFFU)).verdict == ShadowVerdict::Unknown);
+    // 边缘是慢慢变亮的，不是界面的边。
+    auto ramp = paint({0, 0, 0, 0}, 0, 0xFFFFFFFFU);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const int d = std::min({x, y, kW - 1 - x, kH - 1 - y});
+            const auto v = static_cast<std::uint32_t>(std::min(255, d * 2));
+            ramp[static_cast<std::size_t>(y) * kW + x] = 0xFF000000U | (v << 16) | (v << 8) | v;
+        }
+    }
+    CHECK(read(ramp).verdict == ShadowVerdict::Unknown);
+    // 有一处正好压着深色图标，其余四处一致就采用多数。
+    auto icon = paint(real, 0xFF030303U, 0xFFE8E9EBU);
+    for (int y = kH / 2 - 10; y < kH / 2 + 10; ++y) {
+        for (int x = 32; x < 60; ++x) icon[static_cast<std::size_t>(y) * kW + x] = 0xFF000000U;
+    }
+    CHECK(read(icon).margins == real);
+    CHECK(MeasureShadowOnBlack(nullptr, kW, kH, kW, 64).verdict == ShadowVerdict::Unknown);
+}
+
 int main() {
     TestGroupingAndSelfState();
     TestActiveWindowOnlyVisibility();
@@ -2779,6 +2963,10 @@ int main() {
     TestManualGrouping();
     TestManualGroupBeatsDisabledApp();
     TestMergeIntoGroupOf();
+    TestPointerTrail();
+    TestTrailArrow();
+    TestTrailSettings();
+    TestShadowMeasure();
     std::cout << "WindowMark core tests passed.\n";
     return 0;
 }

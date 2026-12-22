@@ -382,7 +382,7 @@ private:
             y += kLineH + kSectionGap;
         }
 
-        Add(L"BUTTON", L"鼠标控制...（滚轮与指针分别调节）", BS_PUSHBUTTON | WS_TABSTOP, kPad, y, full, kRowH, 2056);
+        Add(L"BUTTON", L"鼠标控制...（滚轮、指针速度与拖尾）", BS_PUSHBUTTON | WS_TABSTOP, kPad, y, full, kRowH, 2056);
         y += kRowH + kGap;
 
         imeToggle_ = Add(L"BUTTON", L"输入法占位保护(&I)", BS_AUTOCHECKBOX | WS_TABSTOP,

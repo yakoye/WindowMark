@@ -1,5 +1,7 @@
 #include "windowmark/core/Settings.h"
 
+#include "windowmark/core/PointerTrail.h"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -334,6 +336,16 @@ Settings Settings::LoadOrCreate(const std::filesystem::path& filePath) {
         settings.mouse.pointerEnabled = ParseBool(it->second, false);
     settings.mouse.pointerSpeed = ParseInt(values, "mouse.pointer_speed", 10, 1, 20);
     settings.mouse.wheelIntervalMs = ParseInt(values, "mouse.wheel_interval_ms", 50, 1, 1000);
+    if (const auto it = values.find("mouse.trail_enabled"); it != values.end())
+        settings.mouse.trail.enabled = ParseBool(it->second, false);
+    if (const auto it = values.find("mouse.trail_arrow"); it != values.end())
+        settings.mouse.trail.arrow = ParseBool(it->second, true);
+    if (const auto it = values.find("mouse.trail_color");
+        it != values.end() && IsTrailColor(it->second))
+        settings.mouse.trail.color = it->second;
+    if (const auto it = values.find("mouse.trail_arrow_shape"); it != values.end())
+        settings.mouse.trail.arrowShape = ToString(ParseArrowShape(it->second));
+    settings.mouse.trail.arrowPercent = ParseInt(values, "mouse.trail_arrow_size", 50, 25, 150);
     if (const auto it = values.find("ime_guard.enabled"); it != values.end()) {
         settings.imeGuard.enabled = ParseBool(it->second, false);
     }
@@ -398,6 +410,16 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "mouse.pointer_enabled=" << (settings.mouse.pointerEnabled ? "true" : "false") << "\n";
     output << "mouse.pointer_speed=" << settings.mouse.pointerSpeed << "\n";
     output << "mouse.wheel_interval_ms=" << settings.mouse.wheelIntervalMs << "\n";
+    output << "# 鼠标拖尾\n";
+    output << "#   trail_color  system | blue | cyan | rose | purple | orange | red | white | black | invert | #RRGGBB\n";
+    output << "#   trail_arrow  箭头换成同色的那一款；false = 只画尾线，不动系统箭头\n";
+    output << "#   trail_arrow_shape  vertical | diagonal | sharp45 | pointed | classic-vertical\n";
+    output << "#   trail_arrow_size   箭头大小，百分比 25-150\n";
+    output << "mouse.trail_enabled=" << (settings.mouse.trail.enabled ? "true" : "false") << "\n";
+    output << "mouse.trail_color=" << settings.mouse.trail.color << "\n";
+    output << "mouse.trail_arrow=" << (settings.mouse.trail.arrow ? "true" : "false") << "\n";
+    output << "mouse.trail_arrow_shape=" << settings.mouse.trail.arrowShape << "\n";
+    output << "mouse.trail_arrow_size=" << settings.mouse.trail.arrowPercent << "\n";
     output << "# Edit this file, then restart WindowMark.\n\n";
     output << "ime_guard.enabled=" << (settings.imeGuard.enabled ? "true" : "false") << "\n";
     output << "ime_guard.show_hints=" << (settings.imeGuard.showHints ? "true" : "false") << "\n";

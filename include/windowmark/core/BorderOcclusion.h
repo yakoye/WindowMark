@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace windowmark {
@@ -92,6 +94,17 @@ enum class ProbeHit {
     Above,   // 打中 z 序排在它上面的窗口：这个点被别人挡着，说明不了它
     Below,   // 穿过了它，打到它下面的窗口或者桌面
 };
+
+// 命中测试打中的那个窗口，相对被测窗口算哪一种。
+//
+// index 是被测窗口在快照里的位置（从上往下），hitIndex 是打中的窗口的位置，不在快照里就是空。
+//
+// 不在快照里的一律算 Above（说明不了）。系统的弹出层（输入法切换、开始菜单、托盘溢出）
+// 位于普通枚举走不到的层级，会带一张铺满全屏、看不见却接得住鼠标的收起层
+// （Shell_InputSwitchDismissOverlay）。把它当成「穿过去了」，底下每个分层窗口都会被误判为
+// 透明，被它挡住的窗口边框就整圈画出来（2026-12-22 实测：Claude 前台时点任务栏输入法按钮）。
+[[nodiscard]] ProbeHit ClassifyProbe(bool hitNothing, bool hitSelf,
+                                     std::optional<std::size_t> hitIndex, std::size_t index);
 
 // 这个窗口鼠标能不能穿过去。能穿过去的不算遮挡物。
 //

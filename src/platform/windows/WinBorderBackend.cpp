@@ -3,6 +3,7 @@
 #include "PinDiag.h"
 #include "WinBorderPlan.h"
 #include "WinDesktopSnapshot.h"
+#include "WinShadowProbe.h"
 
 #include <wtsapi32.h>
 
@@ -10,6 +11,13 @@
 
 namespace windowmark::win {
 namespace {
+
+constexpr UINT_PTR kResyncTimer = 1;
+constexpr UINT_PTR kSettleTimer = 2;
+constexpr UINT kResyncMs = 250;
+constexpr UINT kSettleMs = 40;
+// 后台量完一个窗口的自绘阴影。
+constexpr UINT kShadowMeasured = WM_APP + 1;
 
 // 拖动时 Redraw 每秒被调几百次。哪一段吃掉的时间最多，光看代码猜不出来。
 struct RedrawTrace {
@@ -163,11 +171,13 @@ void WinBorderBackend::StartSessionWatch() {
     SetWindowLongPtrW(sessionWindow_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     // 注册失败就当没有这个功能：锁屏时多画几帧没人看见的东西，比起启动不起来是小事。
     WTSRegisterSessionNotification(sessionWindow_, NOTIFY_FOR_THIS_SESSION);
-    SetTimer(sessionWindow_, 1, 250, nullptr);
+    SetTimer(sessionWindow_, kResyncTimer, kResyncMs, nullptr);
+    SetShadowProbeNotify(sessionWindow_, kShadowMeasured);
 }
 
 void WinBorderBackend::StopSessionWatch() noexcept {
     if (sessionWindow_ == nullptr) return;
+    SetShadowProbeNotify(nullptr, 0);
     WTSUnRegisterSessionNotification(sessionWindow_);
     DestroyWindow(sessionWindow_);
     sessionWindow_ = nullptr;
@@ -176,18 +186,12 @@ void WinBorderBackend::StopSessionWatch() noexcept {
 
 LRESULT CALLBACK WinBorderBackend::SessionProc(HWND hwnd, UINT msg, WPARAM wParam,
                                                LPARAM lParam) {
-    // 单独改变整窗 alpha 时，位置和可见样式均可保持不变。
-    if (msg == WM_TIMER && wParam == 1) {
-        auto* self = reinterpret_cast<WinBorderBackend*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (self && self->started_ && !self->suspended_ && self->snapshotValid_) {
-            for (const auto& entry : self->snapshot_.windows) {
-                if (entry.minimized || entry.cloaked) continue;
-                if (entry.fullyTransparent != IsFullyTransparent(entry.hwnd)) {
-                    self->snapshotValid_ = false;
-                    self->Redraw();
-                    break;
-                }
-            }
+    if (msg == kShadowMeasured ||
+        (msg == WM_TIMER && (wParam == kResyncTimer || wParam == kSettleTimer))) {
+        if (msg == WM_TIMER && wParam == kSettleTimer) KillTimer(hwnd, kSettleTimer);
+        if (auto* self = reinterpret_cast<WinBorderBackend*>(
+                GetWindowLongPtrW(hwnd, GWLP_USERDATA))) {
+            self->Resync();
         }
         return 0;
     }
@@ -258,6 +262,19 @@ void WinBorderBackend::HealthTick() {
     Redraw();
 }
 
+void WinBorderBackend::Resync() {
+    if (!started_ || suspended_) return;
+    // 没有要画的、屏幕上也没有留着的，就不去枚举窗口。
+    if (models_.empty() && lastStrokes_.empty()) return;
+    snapshotValid_ = false;
+    Redraw();
+}
+
+void WinBorderBackend::ScheduleSettle() {
+    // 同一个编号重复设定等于重新计时，所以连续拖动期间不会插进来，停手后才查一次。
+    if (sessionWindow_ != nullptr) SetTimer(sessionWindow_, kSettleTimer, kSettleMs, nullptr);
+}
+
 bool WinBorderBackend::Start(const Settings& settings) {
     if (started_) return true;
     settings_ = settings;
@@ -277,6 +294,7 @@ void WinBorderBackend::Apply(const std::vector<BorderModel>& models) {
     // 可能改变快照里除几何以外的任何一项，整份重取。
     snapshotValid_ = false;
     Redraw();
+    ScheduleSettle();
 }
 
 void WinBorderBackend::MoveBorder(WindowId id, const Rect& frame) {
@@ -298,6 +316,7 @@ void WinBorderBackend::MoveBorder(WindowId id, const Rect& frame) {
         snapshotValid_ = false;
     }
     Redraw(true);
+    ScheduleSettle();
 }
 
 void WinBorderBackend::UpdateSettings(const Settings& settings) {

@@ -228,6 +228,8 @@ struct TrackingSettings {
     // starts - GetWindowRect, DWMWA_EXTENDED_FRAME_BOUNDS and GetClientRect all return the
     // same rect, hit-testing covers the shadow too, and PrintWindow's alpha is unusable on
     // most windows. So the number has to be supplied rather than discovered.
+    // 例外是 UpdateLayeredWindow 自绘的窗口：抓图落在黑底上，边缘仍是突变，所以自动量
+    // （见 ShadowMeasure.h）。这里写明的窗口以这里为准。
     // Run WindowMarkInspect.exe to measure one.
     std::vector<std::string> shadowInsets;
 
@@ -283,7 +285,18 @@ struct ImeGuardSettings {
     bool showHints{true};
 };
 
+// 鼠标拖尾。箭头是可选的：关掉就只画尾线，系统箭头不动。
+struct PointerTrailSettings {
+    bool enabled{false};
+    bool arrow{true};
+    std::string color{"system"};          // system / blue / ... / invert，或 #RRGGBB
+    std::string arrowShape{"vertical"};   // 见 ToString(ArrowShape)
+    int arrowPercent{50};
+    [[nodiscard]] bool operator==(const PointerTrailSettings&) const = default;
+};
+
 struct MouseSettings {
+    PointerTrailSettings trail;
     bool wheelEnabled{false};
     bool pointerEnabled{false};
     int pointerSpeed{10};

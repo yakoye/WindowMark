@@ -71,8 +71,8 @@ struct ShadowInset {
     const std::vector<std::string>& entries);
 
 // 按类名把矩形往里收。收过头会让矩形翻转，那种值一律忽略——写错了该看着不对，
-// 而不是让边框消失或者反着画。
-void ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
+// 而不是让边框消失或者反着画。返回配置里有没有写这个窗口：写了就以配置为准，不再自动量。
+bool ApplyShadowInset(HWND hwnd, RECT& rect, const wchar_t* className,
                       const std::vector<ShadowInset>& insets);
 
 // forceInclude 里的类名跳过所有「这算不算一个窗口」的判据，只保留最基本的三条：

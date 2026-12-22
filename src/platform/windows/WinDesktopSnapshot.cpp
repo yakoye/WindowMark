@@ -1,5 +1,7 @@
 #include "WinDesktopSnapshot.h"
 
+#include "WinShadowProbe.h"
+
 #include "windowmark/core/BorderOcclusion.h"
 
 #include <dwmapi.h>
@@ -7,6 +9,7 @@
 #include <algorithm>
 #include <cwchar>
 #include <iterator>
+#include <optional>
 
 namespace windowmark::win {
 namespace {
@@ -42,11 +45,15 @@ constexpr int kZOrderLimit = 4096;
     }
     // 自绘阴影的窗口，DWM 报的边界里含着它自己画的那圈阴影。最大化时没地方画阴影，
     // 也就不该收——这和画边框那一层的口径保持一致。
-    if (!shadowInsets.empty() && IsZoomed(hwnd) == FALSE) {
+    // 配置里点名的按配置来，其余的自动量。
+    if (IsZoomed(hwnd) == FALSE) {
+        bool configured = false;
         wchar_t className[128]{};
-        if (GetClassNameW(hwnd, className, static_cast<int>(std::size(className))) > 0) {
-            ApplyShadowInset(hwnd, frame, className, shadowInsets);
+        if (!shadowInsets.empty() &&
+            GetClassNameW(hwnd, className, static_cast<int>(std::size(className))) > 0) {
+            configured = ApplyShadowInset(hwnd, frame, className, shadowInsets);
         }
+        if (!configured) ApplyMeasuredShadow(hwnd, frame);
     }
     return frame;
 }
@@ -125,24 +132,14 @@ namespace {
     for (const POINT& pt : points) {
         const HWND hit = WindowFromPoint(pt);
         const HWND root = hit != nullptr ? GetAncestor(hit, GA_ROOT) : nullptr;
-        if (root == entry.hwnd) {
-            hits.push_back(ProbeHit::Self);
-            continue;
-        }
-        if (root == nullptr) {
-            hits.push_back(ProbeHit::Below);
-            continue;
-        }
         const auto it = std::find_if(snapshot.windows.begin(), snapshot.windows.end(),
                                      [root](const SnapshotWindow& one) { return one.hwnd == root; });
+        std::optional<std::size_t> hitIndex;
         if (it != snapshot.windows.end()) {
-            const auto at = static_cast<size_t>(it - snapshot.windows.begin());
-            hits.push_back(at < index ? ProbeHit::Above : ProbeHit::Below);
-            continue;
+            hitIndex = static_cast<std::size_t>(it - snapshot.windows.begin());
         }
-        // 不在快照里又打得中的，最常见的是 WindowMark 自己的书签条：它接得住鼠标，而且
-        // 在上面。当成「穿过去了」会把书签条压着的那个分层窗口误判成透明。
-        hits.push_back(IsOwnWindow(root) ? ProbeHit::Above : ProbeHit::Below);
+        // 不在快照里又打得中的：WindowMark 自己的书签条，或者系统弹出层。两者都在上面。
+        hits.push_back(ClassifyProbe(root == nullptr, root == entry.hwnd, hitIndex, index));
     }
     return hits;
 }

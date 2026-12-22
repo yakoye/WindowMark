@@ -17,6 +17,60 @@ static BOOL WINAPI Submit(HWND hwnd, const UPDATELAYEREDWINDOWINFO* info) {
 #define UpdateLayeredWindowIndirect Submit
 #include "WinOverlay.cpp"
 #undef UpdateLayeredWindowIndirect
+#include "WinBorderPlan.h"
+#include "WinShadowProbe.h"
+
+#include <cstdint>
+
+// 建一个用 UpdateLayeredWindow 画自己的窗口：外圈是半透明的阴影，里面是不透明的界面。
+static HWND ShadowWindow(int width, int height, RECT margins, HWND reuse = nullptr) {
+    HWND hwnd = reuse ? reuse
+                      : CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                        L"WindowMark.ShadowTest", L"", WS_POPUP, -30000, -30000, width,
+                                        height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    HDC dc = CreateCompatibleDC(nullptr);
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits{};
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    auto* px = static_cast<std::uint32_t*>(bits);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const bool body = x >= margins.left && x < width - margins.right && y >= margins.top &&
+                              y < height - margins.bottom;
+            px[y * width + x] = body ? 0xFFE8E9EBU : 0x30000000U;
+        }
+    }
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    SIZE size{width, height};
+    POINT from{};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UpdateLayeredWindow(hwnd, nullptr, nullptr, &size, dc, &from, 0, &blend, ULW_ALPHA);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    return hwnd;
+}
+
+// 反复取边界直到四边收进去的量等于 want，最多等三秒。
+static bool ShadowBecomes(HWND hwnd, RECT want) {
+    RECT window{}, got{};
+    for (int i = 0; i < 150; ++i) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        GetWindowRect(hwnd, &window);
+        got = window;
+        windowmark::win::ApplyMeasuredShadow(hwnd, got);
+        got = {got.left - window.left, got.top - window.top, window.right - got.right,
+               window.bottom - got.bottom};
+        if (i > 0 && EqualRect(&got, &want)) return true;
+        Sleep(20);
+    }
+    std::fprintf(stderr, "shadow got %ld,%ld,%ld,%ld want %ld,%ld,%ld,%ld\n", got.left, got.top,
+                 got.right, got.bottom, want.left, want.top, want.right, want.bottom);
+    return false;
+}
 
 static int OverlayCount() {
     int count = 0;
@@ -92,6 +146,47 @@ int main() {
     CHECK(extended == GetWindowLongPtrW(sample, GWL_EXSTYLE));
     const auto after = DwmGetWindowAttribute(sample, DWMWA_NCRENDERING_ENABLED, &ncAfter, sizeof(ncAfter));
     CHECK(before == after && ncBefore == ncAfter);
+    // 前台窗口盖住别人的边框，但盖不住置顶窗口的：后者按定义在它上面。
+    {
+        using namespace windowmark;
+        const auto window = [](std::uintptr_t id, RECT frame, bool topmost) {
+            SnapshotWindow one;
+            one.hwnd = reinterpret_cast<HWND>(id);
+            one.frame = frame;
+            one.topmost = topmost;
+            return one;
+        };
+        DesktopSnapshot desk;
+        desk.windows = {window(16, {100, 100, 300, 300}, true), window(32, {0, 0, 800, 600}, false),
+                        window(48, {150, 350, 400, 500}, false)};
+        desk.foreground = desk.windows[1].hwnd;
+        Settings settings;
+        BorderModel pinned;
+        pinned.windowId = 16;
+        pinned.pinned = true;
+        CHECK(!PlanBorders(desk, {pinned}, settings).empty());
+        BorderModel covered;
+        covered.windowId = 48;
+        CHECK(PlanBorders(desk, {covered}, settings).empty());
+    }
+    // 自绘阴影：量得到、尺寸变了重量、没有阴影就不收。
+    {
+        const auto previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        HWND shadowed = ShadowWindow(600, 400, {32, 28, 32, 36});
+        CHECK(ShadowBecomes(shadowed, {32, 28, 32, 36}));
+        ShadowWindow(700, 500, {20, 16, 20, 24}, shadowed);
+        CHECK(ShadowBecomes(shadowed, {20, 16, 20, 24}));
+        ShadowWindow(720, 520, {0, 0, 0, 0}, shadowed);
+        CHECK(ShadowBecomes(shadowed, {0, 0, 0, 0}));
+        // 普通窗口和只调整体透明度的分层窗口一律不碰。
+        RECT frame{}, same{};
+        GetWindowRect(sample, &frame);
+        same = frame;
+        ApplyMeasuredShadow(sample, same);
+        CHECK(EqualRect(&frame, &same));
+        DestroyWindow(shadowed);
+        SetThreadDpiAwarenessContext(previous);
+    }
     std::printf("DWM hr=%ld nc=%d->%d, overlay count after stop=%d\n", before, ncBefore, ncAfter, OverlayCount());
     DestroyWindow(sample);
     return 0;

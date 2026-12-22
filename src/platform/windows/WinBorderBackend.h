@@ -43,6 +43,14 @@ private:
     // 但拖动时前者的调用量是后者的十几倍，混在一起看不出问题在哪。
     void Redraw(bool fromMove = false);
 
+    // 重取一份快照再算一遍，内容没变就不提交。
+    //
+    // 事件到达的那一刻桌面往往还没稳定：FOREGROUND 先于 z 序调整，最大化和还原的 DWM 边界
+    // 落后于窗口矩形，而纯 z 序变化根本不发事件。所以每次事件之后隔 kSettleMs 复查一次，
+    // 平时每 kResyncMs 再查一次兜底。
+    void Resync();
+    void ScheduleSettle();
+
     // 锁屏期间不画。
     //
     // 那时 GetForegroundWindow() 返回 LockApp.exe，它会以前台窗口的身份混进快照，边框

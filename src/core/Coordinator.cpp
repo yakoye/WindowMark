@@ -642,7 +642,9 @@ void Coordinator::WatchdogTick() {
             mismatched.insert(window.id);
             continue;
         }
-        if (known->second.visible != window.visible ||
+        // 前台是受管窗口却不是记着的活动窗口：漏了一次前台事件，活动颜色是错的。
+        if ((window.active && window.id != activeWindow_) ||
+            known->second.visible != window.visible ||
             known->second.minimized != window.minimized ||
             known->second.maximized != window.maximized) {
             mismatched.insert(window.id);
@@ -758,7 +760,10 @@ void Coordinator::RefreshGeometry(WindowId id) {
 void Coordinator::RefreshOne(WindowId id) {
     auto updated = windowsBackend_.QueryWindow(id);
     if (!updated.has_value()) {
-        RefreshAll();
+        // 本来就不归我们管的窗口（菜单、提示框、输入法候选窗）：受管窗口的集合没变，只有
+        // 遮挡可能变了。整份重取会为它们反复查询所有窗口，真正的事件就在后面排队。
+        if (windows_.contains(id)) RefreshAll();
+        else ApplyBorders();
         return;
     }
 
