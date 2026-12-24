@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(WindowMark VERSION 0.7.2 LANGUAGES CXX)
+project(WindowMark VERSION 0.7.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,7 @@ add_library(windowmark_core STATIC
     src/core/DragModifiers.cpp
     src/core/Hotkey.cpp
     src/core/LayoutEngine.cpp
+    src/core/LogRetention.cpp
     src/core/MagneticDock.cpp
     src/core/PinRegistry.cpp
     src/core/PointerTrail.cpp

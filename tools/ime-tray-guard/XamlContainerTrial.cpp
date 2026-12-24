@@ -57,13 +57,22 @@ bool TapDefinitelyAbsent(DWORD pid) {
     do {if(_wcsicmp(entry.szModule,L"WindowMarkXamlContainerTap.dll")==0)return false;}while(Module32NextW(snapshot.value,&entry));
     return GetLastError()==ERROR_NO_MORE_FILES;
 }
+// 一份日志最多写这么大。正常一天约 60 KB，碰到上限说明状态在反复跳，留着开头就够查了。
+constexpr ULONGLONG kLogLimit=1024*1024;
+// 常驻会话里状态没变时，隔这么久才记一次。
+constexpr ULONGLONG kIdleLogMs=10*60*1000;
 struct Log {
     Handle file;
+    ULONGLONG size{};
+    bool full{};
     explicit Log(const wchar_t* path):file(CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)) {
         if(file.value==INVALID_HANDLE_VALUE)throw std::runtime_error("Evidence exists or cannot be created");
     }
     void Write(std::string const& text) {
+        if(full)return;
         auto line=text+'\n';DWORD written{};
+        if(size+line.size()>kLogLimit){full=true;line="{\"event\":\"log_limit_reached\"}\n";}
+        size+=line.size();
         if(!WriteFile(file.value,line.data(),static_cast<DWORD>(line.size()),&written,nullptr)||written!=line.size()||!FlushFileBuffers(file.value))throw std::runtime_error("Cannot write evidence");
     }
     void Snapshot(Block const& b) {
@@ -199,7 +208,7 @@ int wmain(int argc,wchar_t** argv) {
         Handle nativeMarker;
         if(reuseOnly && !broker) {
             log.Write("{\"event\":\"reuse_only_no_endpoint\"}");
-            return 7; // 不加载新 DLL，不创建 NativeOnce，不调用 XAML 附加入口。
+            return windowmark::kImeNoEndpoint; // 不加载新 DLL，不创建 NativeOnce，不调用 XAML 附加入口。
         }
         if(broker) {
             DWORD_PTR version{};
@@ -273,7 +282,7 @@ int wmain(int argc,wchar_t** argv) {
                 CopyMemory(copy.get(),view,sizeof(Block));MemoryBarrier();
                 LONG after=InterlockedCompareExchange(&view->sequence,0,0);
                 if(before==after && (copy->tick!=lastTick||copy->state!=lastState)) {
-                    if(!client.p || copy->state!=lastState || GetTickCount64()-lastLogged>=5000) {
+                    if(!client.p || copy->state!=lastState || GetTickCount64()-lastLogged>=kIdleLogMs) {
                         if(client.p)copy->count=0; // 常驻日志不持续复制视觉树，避免长期运行产生巨量文件。
                         log.Snapshot(*copy);lastLogged=GetTickCount64();
                     }

@@ -17,7 +17,8 @@ if(MSVC)
 endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_executable(WindowMarkImeGuardRecoveryTest EXCLUDE_FROM_ALL
-    ImeGuardRecoveryTest.cpp ImeGuardClient.cpp ../../src/platform/windows/WinImeTrayGuard.cpp)
+    ImeGuardRecoveryTest.cpp ImeGuardClient.cpp ../../src/platform/windows/WinImeTrayGuard.cpp
+    ../../src/core/LogRetention.cpp)
 target_compile_features(WindowMarkImeGuardRecoveryTest PRIVATE cxx_std_20)
 target_compile_definitions(WindowMarkImeGuardRecoveryTest PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINDOWMARK_IME_GUARD_TESTING)
 target_include_directories(WindowMarkImeGuardRecoveryTest PRIVATE . ../../include ../../src/platform/windows)

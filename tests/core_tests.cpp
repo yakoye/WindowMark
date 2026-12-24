@@ -7,6 +7,7 @@
 #include "windowmark/core/Hotkey.h"
 #include "windowmark/core/ImeGuardPolicy.h"
 #include "windowmark/core/LayoutEngine.h"
+#include "windowmark/core/LogRetention.h"
 #include "windowmark/core/MagneticDock.h"
 #include "windowmark/core/PreviewStack.h"
 #include "windowmark/core/PinRegistry.h"
@@ -15,6 +16,7 @@
 #include "windowmark/core/ShadowMeasure.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +24,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <random>
 #include <unordered_map>
 
 using namespace windowmark;
@@ -2927,6 +2930,37 @@ void TestShadowMeasure() {
     CHECK(MeasureShadowOnBlack(nullptr, kW, kH, kW, 64).verdict == ShadowVerdict::Unknown);
 }
 
+void TestLogRetention() {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() /
+                      ("windowmark-log-retention-" + std::to_string(std::random_device{}()));
+    fs::create_directories(root / "runtime" / "1-2.jsonl");
+    const auto now = fs::file_time_type::clock::now();
+    const auto put = [&](const std::string& name, std::size_t bytes, int ageMinutes) {
+        std::ofstream(root / name, std::ios::binary) << std::string(bytes, 'x');
+        fs::last_write_time(root / name, now - std::chrono::minutes(ageMinutes));
+    };
+    for (int i = 0; i < 50; ++i) put("100-" + std::to_string(i) + ".jsonl", 10, i);
+    // 名字不是自己起的，再旧也不动。
+    for (const auto* name : {"active-session.lock", "width-cache.conf", "notes.jsonl", "1-2-3.jsonl",
+                             "12-.jsonl", "-12.jsonl", "1-2.jsonl.bak"}) put(name, 10, 9999);
+    auto result = TrimSessionLogs(root, 20, 1000000);
+    CHECK(result.kept == 20 && result.removed == 30);
+    CHECK(fs::exists(root / "100-0.jsonl") && fs::exists(root / "100-19.jsonl"));
+    CHECK(!fs::exists(root / "100-20.jsonl") && !fs::exists(root / "100-49.jsonl"));
+    for (const auto* name : {"active-session.lock", "width-cache.conf", "notes.jsonl", "1-2-3.jsonl",
+                             "12-.jsonl", "-12.jsonl", "1-2.jsonl.bak"}) CHECK(fs::exists(root / name));
+    CHECK(fs::is_directory(root / "runtime" / "1-2.jsonl"));
+    // 总大小也有上限，但最新的一份再大也留着。
+    result = TrimSessionLogs(root, 20, 55);
+    CHECK(result.kept == 5 && fs::exists(root / "100-4.jsonl") && !fs::exists(root / "100-5.jsonl"));
+    put("200-1.jsonl", 500, -1);
+    result = TrimSessionLogs(root, 20, 55);
+    CHECK(result.kept == 1 && fs::exists(root / "200-1.jsonl"));
+    CHECK(TrimSessionLogs(root / "missing", 20, 55).kept == 0);
+    fs::remove_all(root);
+}
+
 int main() {
     TestGroupingAndSelfState();
     TestActiveWindowOnlyVisibility();
@@ -2967,6 +3001,7 @@ int main() {
     TestTrailArrow();
     TestTrailSettings();
     TestShadowMeasure();
+    TestLogRetention();
     std::cout << "WindowMark core tests passed.\n";
     return 0;
 }

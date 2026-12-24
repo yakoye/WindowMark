@@ -1,13 +1,18 @@
 #include "WinImeTrayGuard.h"
 #include "windowmark/core/ImeGuardPolicy.h"
+#include "windowmark/core/LogRetention.h"
 #include <shellapi.h>
 #include <wtsapi32.h>
 #include <fstream>
+#include <thread>
 
 namespace windowmark::win {
 namespace {
 constexpr wchar_t kClass[] = L"WindowMark.ImeTrayGuard.Backend";
 constexpr wchar_t kUnsupportedXamlMessage[] = L"当前 Windows XAML 组件尚未适配，已保留启用设置。请更新 WindowMark。";
+// 会话日志只留最近这些，够查一两周的问题。
+constexpr std::size_t kKeepLogs = 20;
+constexpr std::uintmax_t kKeepLogBytes = 8ULL * 1024 * 1024;
 constexpr wchar_t kVersionKey[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 ULONGLONG TimeValue(FILETIME time) {
     return (static_cast<ULONGLONG>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
@@ -39,7 +44,17 @@ bool WinImeTrayGuard::Initialize(std::filesystem::path tools, std::filesystem::p
         message_ = L"无法建立恢复监视器，未启用保护。";
         DestroyWindow(hwnd_); hwnd_ = nullptr; return false;
     }
+    TrimLogs();
     return true;
+}
+void WinImeTrayGuard::TrimLogs() const {
+    // 旧版会留下几万个小文件，删完要好几秒，不能占着界面线程。退出时不等它，下次启动接着删。
+    try {
+        std::thread([directory = data_] {
+            SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+            try { (void)TrimSessionLogs(directory, kKeepLogs, kKeepLogBytes); } catch (...) {}
+        }).detach();
+    } catch (...) {}   // 起不了线程就算了，清日志不值得影响保护本身。
 }
 std::wstring WinImeTrayGuard::Compatibility() const {
 #ifdef WINDOWMARK_IME_GUARD_TESTING
@@ -163,6 +178,7 @@ bool WinImeTrayGuard::Enable(bool automatic) {
             if (requested_ && reuseOnly_) RetryExistingEndpoint();
             return false;
         }
+        if (!reuseOnly_) TrimLogs();
         hadLease_ = true; message_ = L"已请求启用，正在核验原生容器；尚未生效。";
         taskbar_ = FindWindowW(L"Shell_TrayWnd", nullptr);
         taskbarDpi_ = taskbar_ ? GetDpiForWindow(taskbar_) : 0;
@@ -274,6 +290,11 @@ void WinImeTrayGuard::Tick() {
             else if (!recovering_) message_ = requested_ ? L"启用设置已保留，当前保护停止。" : L"已关闭，原生布局已确认恢复。";
         } else if (requested_ && !shuttingDown_ && !s.restoreFailures) {
             // 无已知恢复失败时，后续只请求端点自身确认空闲；不删除未确认标记。
+            // 没有端点的重试每次结果都一样，只留第一份日志，否则一天能攒近三千个文件。
+            if (reuseOnly_ && s.exitCode == kImeNoEndpoint && reuseFailures_ > 0) {
+                std::error_code ec;
+                std::filesystem::remove(log_, ec);
+            }
             RetryExistingEndpoint();
         } else { recovering_ = false; message_ = L"已开启但未生效：恢复校验失败，请查看诊断日志。"; }
     }

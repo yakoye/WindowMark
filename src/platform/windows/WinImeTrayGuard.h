@@ -33,6 +33,7 @@ private:
     void RecoverLayout(const wchar_t* reason);
     void RetryExistingEndpoint(bool neverAttached=false);
     void SaveWidthCache();
+    void TrimLogs() const;
     void SetRequested(bool value);
     DWORD TargetPid() const;
     bool TargetExited() const;
