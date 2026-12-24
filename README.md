@@ -108,7 +108,7 @@ full history.
 ## 单 EXE 绿色版
 
 后续用户下载文件统一为 **WindowMark.exe**，GitHub 附件、本机和 NAS 正式归档采用同样格式。
-当前构建版本为 0.7.3，已发布的 v0.6.3 ZIP 保留原样。
+当前构建版本为 0.7.4，已发布的 v0.6.3 ZIP 保留原样。
 
 1. 将 EXE 放到可写文件夹，双击运行；不需要解压配套 tools 或创建 portable.on。
 2. 配置固定保存在旁边的 `settings.conf`，输入法保护数据保存在 `ImeTrayGuard/`。
@@ -723,6 +723,8 @@ border.offset=-1
 border.corners=custom
 # 物理像素，不跟 DPI 缩放。12 是 125% 下试出来的，别的缩放比例要自己调。
 border.corner_radius=12
+# 窗口自己是直角的，边框也画直角（Windows 11）。认错了就设成 false。
+border.follow_square_windows=true
 # 下面两项只在边框画成圆角时起作用。圆角模式下**整圈**都是一条抗锯齿的弧矩形，
 # 直边也是它画的——所以 corner_width_extra 加的是整圈的宽，不只是四个角。
 # 抗锯齿在弧两侧各吃掉约 1px，这一项把那部分补回来。

@@ -147,6 +147,49 @@ constexpr int kOccluderBite = 1;
 
 } // namespace
 
+// Windows 11 给普通窗口做圆角，但有几种它不管，那些窗口在屏幕上就是直角：
+//   - 自己声明不要圆角的
+//   - 用 SetWindowRgn 给自己定了形状的——DWM 不再插手，形状就是那块区域
+//   - 关掉了系统外框渲染、又没有明确要圆角的（自己画标题栏的老式换肤库）
+// 实测 Teledyne PCIe Protocol Analysis 同时占了后两条，区域是和窗口一样大的矩形。
+//
+// 分层窗口和 DirectComposition 窗口不判断：它们可以画出任何形状，从外面看不出是圆是方。
+// Chatterfly 设置页就是这种，区域是整块矩形，画出来的却是圆角。
+bool HasSquareCorners(HWND hwnd) {
+    constexpr DWORD kCornerPreference = 33;   // DWMWA_WINDOW_CORNER_PREFERENCE
+    enum : int { kDefault = 0, kDoNotRound = 1 };
+    int preference = kDefault;
+    // Windows 10 不认这个属性。那边所有窗口都是直角，画多圆完全是用户自己的选择。
+    if (FAILED(DwmGetWindowAttribute(hwnd, kCornerPreference, &preference, sizeof(preference)))) {
+        return false;
+    }
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((style & (WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP)) != 0) return false;
+    if (preference == kDoNotRound) return true;
+
+    RECT window{};
+    if (!GetWindowRect(hwnd, &window)) return false;
+    const HRGN region = CreateRectRgn(0, 0, 0, 0);
+    if (region == nullptr) return false;
+    const int kind = GetWindowRgn(hwnd, region);
+    if (kind != ERROR) {
+        // 四个角的像素都在区域里才是直角；切掉了角的，圆不圆由那个程序说了算。
+        const int right = window.right - window.left - 1;
+        const int bottom = window.bottom - window.top - 1;
+        const bool square = PtInRegion(region, 0, 0) && PtInRegion(region, right, 0) &&
+                            PtInRegion(region, 0, bottom) && PtInRegion(region, right, bottom);
+        DeleteObject(region);
+        return square;
+    }
+    DeleteObject(region);
+
+    BOOL systemFrame = TRUE;
+    return preference == kDefault &&
+           SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED, &systemFrame,
+                                           sizeof(systemFrame))) &&
+           !systemFrame;
+}
+
 std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
                                       const std::vector<BorderModel>& models,
                                       const Settings& settings) {
@@ -232,7 +275,11 @@ std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
                     //
                     // 半径跟着路径走：弧要和窗口自己的圆角同心，圆心不动，所以路径
                     // 往里收多少，半径就减多少。
-                    const float windowRadius = CornerRadiusOf(entry.hwnd, settings);
+                    float windowRadius = CornerRadiusOf(entry.hwnd, settings);
+                    if (windowRadius > 0.0F && settings.border.followSquareWindows &&
+                        HasSquareCorners(entry.hwnd)) {
+                        windowRadius = 0.0F;
+                    }
                     RoundedRing ring;
                     float radius = 0.0F;
                     if (windowRadius > 0.0F) {

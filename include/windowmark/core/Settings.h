@@ -139,6 +139,10 @@ struct BorderSettings {
     // 125%. On a different scale factor it wants adjusting - that is the price of a knob
     // that means exactly what it says.
     int cornerRadius{12};
+    // 窗口自己明摆着是直角的，边框也画直角，不管 corners 选了哪种圆角。Windows 11 上大多数
+    // 窗口是圆的，但自己接管外框的老程序不是（实测 Teledyne PCIe Protocol Analysis）。
+    // 留着开关是给认错的情况兜底。
+    bool followSquareWindows{true};
     // 画圆角时在 width 上多加这么宽，多出来的部分全长在**窗口外侧**，内沿不动。
     //
     // 圆角模式下整圈——四条边加四个角——都是同一条弧矩形，所以这个增量作用于整圈。

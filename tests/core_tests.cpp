@@ -2930,6 +2930,16 @@ void TestShadowMeasure() {
     CHECK(MeasureShadowOnBlack(nullptr, kW, kH, kW, 64).verdict == ShadowVerdict::Unknown);
 }
 
+void TestSquareWindowSetting() {
+    const auto path = std::filesystem::temp_directory_path() / "windowmark-square-window.conf";
+    CHECK(Settings{}.border.followSquareWindows);
+    Settings off;
+    off.border.followSquareWindows = false;
+    CHECK(Settings::Save(path, off));
+    CHECK(!Settings::LoadOrCreate(path).border.followSquareWindows);
+    std::filesystem::remove(path);
+}
+
 void TestLogRetention() {
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /
@@ -3002,6 +3012,7 @@ int main() {
     TestTrailSettings();
     TestShadowMeasure();
     TestLogRetention();
+    TestSquareWindowSetting();
     std::cout << "WindowMark core tests passed.\n";
     return 0;
 }

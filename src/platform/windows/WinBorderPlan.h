@@ -52,6 +52,9 @@ struct BorderStroke {
 //
 // 这个函数不碰任何窗口的 z 序，只读快照。「边框排第几」这个要和整个系统抢一条全局
 // 链表的时序问题，在这里变成了「哪几段该画」的纯几何问题。
+// 这个窗口在屏幕上是不是明摆着的直角。说不准一律返回 false，照设置画。
+[[nodiscard]] bool HasSquareCorners(HWND hwnd);
+
 [[nodiscard]] std::vector<BorderStroke> PlanBorders(const DesktopSnapshot& snapshot,
                                                     const std::vector<BorderModel>& models,
                                                     const Settings& settings);

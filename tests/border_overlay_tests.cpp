@@ -169,6 +169,61 @@ int main() {
         covered.windowId = 48;
         CHECK(PlanBorders(desk, {covered}, settings).empty());
     }
+    // 窗口自己是直角的，边框跟着画直角；说不准的照设置画圆角。
+    {
+        using namespace windowmark;
+        const auto radiusOf = [](HWND hwnd, const Settings& settings) {
+            SnapshotWindow one;
+            one.hwnd = hwnd;
+            GetWindowRect(hwnd, &one.frame);
+            DesktopSnapshot desk;
+            desk.windows = {one};
+            BorderModel model;
+            model.windowId = reinterpret_cast<std::uintptr_t>(hwnd);
+            const auto strokes = PlanBorders(desk, {model}, settings);
+            return strokes.empty() ? -1.0F : strokes.front().radius;
+        };
+        const auto popup = [](DWORD extended) {
+            HWND hwnd = CreateWindowExW(extended, L"WindowMark.ShadowTest", L"", WS_POPUP | WS_CAPTION | WS_THICKFRAME,
+                                        -30000, -30000, 400, 300, nullptr, nullptr,
+                                        GetModuleHandleW(nullptr), nullptr);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            return hwnd;
+        };
+        Settings settings;
+        int preference{};
+        const bool win11 = SUCCEEDED(DwmGetWindowAttribute(sample, 33, &preference, sizeof(preference)));
+        CHECK(radiusOf(sample, settings) > 0.0F);
+        HWND plain = popup(0);
+        CHECK(radiusOf(plain, settings) > 0.0F);
+        SetWindowRgn(plain, CreateRectRgn(0, 0, 400, 300), TRUE);
+        CHECK((radiusOf(plain, settings) == 0.0F) == win11);
+        settings.border.corners = BorderCorners::Auto;
+        CHECK(radiusOf(plain, settings) == 0.0F);
+        settings.border.corners = BorderCorners::Custom;
+        settings.border.followSquareWindows = false;
+        CHECK(radiusOf(plain, settings) > 0.0F);
+        settings.border.followSquareWindows = true;
+        SetWindowRgn(plain, CreateRoundRectRgn(0, 0, 401, 301, 24, 24), TRUE);
+        CHECK(radiusOf(plain, settings) > 0.0F);
+        SetWindowRgn(plain, nullptr, TRUE);
+        CHECK(radiusOf(plain, settings) > 0.0F);
+        const int square = 1;
+        if (win11 && SUCCEEDED(DwmSetWindowAttribute(plain, 33, &square, sizeof(square)))) {
+            CHECK(radiusOf(plain, settings) == 0.0F);
+            const int automatic = 0;
+            DwmSetWindowAttribute(plain, 33, &automatic, sizeof(automatic));
+        }
+        const DWMNCRENDERINGPOLICY off = DWMNCRP_DISABLED;
+        DwmSetWindowAttribute(plain, DWMWA_NCRENDERING_POLICY, &off, sizeof(off));
+        CHECK((radiusOf(plain, settings) == 0.0F) == win11);
+        // 自绘的分层窗口形状由它自己画，有矩形区域也不能当直角。
+        HWND layered = popup(WS_EX_LAYERED);
+        SetWindowRgn(layered, CreateRectRgn(0, 0, 400, 300), TRUE);
+        CHECK(radiusOf(layered, settings) > 0.0F);
+        DestroyWindow(plain);
+        DestroyWindow(layered);
+    }
     // 自绘阴影：量得到、尺寸变了重量、没有阴影就不收。
     {
         const auto previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

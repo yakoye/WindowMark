@@ -280,6 +280,9 @@ Settings Settings::LoadOrCreate(const std::filesystem::path& filePath) {
     settings.border.width = ParseInt(values, "border.width", settings.border.width, 1, 20);
     settings.border.offset = ParseInt(values, "border.offset", settings.border.offset, -20, 20);
     settings.border.cornerRadius = ParseInt(values, "border.corner_radius", settings.border.cornerRadius, 0, 64);
+    if (const auto it = values.find("border.follow_square_windows"); it != values.end()) {
+        settings.border.followSquareWindows = ParseBool(it->second, settings.border.followSquareWindows);
+    }
     settings.border.cornerWidthExtra = ParseInt(values, "border.corner_width_extra", settings.border.cornerWidthExtra, -8, 16);
     settings.border.cornerInset = ParseInt(values, "border.corner_inset", settings.border.cornerInset, -16, 16);
     if (const auto it = values.find("drawer.switch_hotkey"); it != values.end()) {
@@ -471,6 +474,8 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "#                  through as a grey seam.\n";
     output << "#   border.corners auto | square | round | round_small | custom\n";
     output << "#                  auto asks DWM what shape each window is\n";
+    output << "#   border.follow_square_windows  窗口自己是直角的，边框也画直角（Windows 11）。\n";
+    output << "#                  认错了就设成 false\n";
     output << "#   border.corner_width_extra / border.corner_inset\n";
     output << "#                  only used when the outline is round. The whole ring is one\n";
     output << "#                  antialiased arc there, and antialiasing eats about 1px on\n";
@@ -488,6 +493,7 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "border.offset=" << settings.border.offset << "\n";
     output << "border.corners=" << ToString(settings.border.corners) << "\n";
     output << "border.corner_radius=" << settings.border.cornerRadius << "\n";
+    output << "border.follow_square_windows=" << (settings.border.followSquareWindows ? "true" : "false") << "\n";
     output << "border.corner_width_extra=" << settings.border.cornerWidthExtra << "\n";
     output << "border.corner_inset=" << settings.border.cornerInset << "\n";
     output << "border.active_color=" << ColorToString(settings.border.activeColor) << "\n";

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.7.4 — 2026-12-24
+
+- 窗口自己是直角的，边框也跟着画直角。自己接管外框的老程序（例如 Teledyne PCIe Protocol Analysis）在 Windows 11 上不会被系统做成圆角，以前边框仍按设置画圆弧，四个角对不上。认错时可以把 `border.follow_square_windows` 设成 `false`。
+
 ## v0.7.3 — 2026-12-24
 
 - 输入法占位的日志有了上限：状态不变时从每 5 秒记一行改为每 10 分钟一行，每天约从 7 MB 降到 60 KB，单个文件最大 1 MB。
