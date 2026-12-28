@@ -44,6 +44,10 @@ public:
         std::function<void()> onToggleWheel;
         std::function<void()> onTogglePointer;
         std::function<void()> onToggleTrail;
+        // 明暗主题：开关、现在就切、设置。快捷键走的也是 onSwitchTheme。
+        std::function<void()> onToggleTheme;
+        std::function<void()> onSwitchTheme;
+        std::function<void()> onThemeSettings;
         std::function<void()> onToggleDrag;
         std::function<void()> onDragSettings;
         std::function<void(HRAWINPUT)> onRawMouse;
@@ -120,6 +124,10 @@ public:
         pointerEnabled_ = pointer;
         trailEnabled_ = trail;
     }
+    // light：现在是不是浅色；next：下一次什么时候切，菜单里直接显示。
+    void SetThemeState(bool enabled, bool light, std::wstring next) {
+        themeEnabled_ = enabled; themeLight_ = light; themeNext_ = std::move(next);
+    }
     void SetPinState(bool enabled);
     void SetImeGuardState(bool requested, bool active, std::wstring status, bool hints) {
         imeRequested_ = requested; imeActive_ = active; imeStatus_ = std::move(status);imeHints_ = hints;
@@ -130,6 +138,7 @@ public:
     // for the whole session. The caller is expected to say so out loud: a shortcut that
     // silently does nothing is worse than not offering one.
     bool SetPinHotkey(const Hotkey& hotkey);
+    bool SetThemeHotkey(const Hotkey& hotkey);
     // 注册 / 注销整组切换快捷键。mods 是 MOD_* 的组合，0 表示关掉。
     // 返回没能注册上的那几个键的说明（空＝全部成功）——全局热键先到先得，被别人占了
     // 必须说出来，默默不响是这类功能最常见的「看上去坏了」。
@@ -170,6 +179,9 @@ public:
     static constexpr UINT kTogglePointerCommand = 1052;
     static constexpr UINT kToggleTrailCommand = 1053;
     bool wheelEnabled_{}, pointerEnabled_{}, trailEnabled_{};
+    static constexpr UINT kToggleThemeCommand = 1060;
+    static constexpr UINT kSwitchThemeCommand = 1061;
+    static constexpr UINT kThemeSettingsCommand = 1062;
     static constexpr UINT kToggleDragCommand = 1018;
     static constexpr UINT kDragSettingsCommand = 1019;
     static constexpr UINT kDesktopShortcutCommand = 1021;
@@ -207,8 +219,9 @@ private:
     // capture, so if it ever failed to end the user would be left clicking into nothing
     // with no obvious way out. Fifteen seconds is far longer than aiming at a window takes
     // and far shorter than anyone would spend wondering what broke.
-    // Only one hotkey, so a fixed id is enough. Ids are per-window, not global.
+    // Ids are per-window, not global.
     static constexpr int kPinHotkeyId = 1;
+    static constexpr int kThemeHotkeyId = 2;
     // 切换快捷键占 20..29：20+n 是数字键 n（1..9），29 是反引号。离 kPinHotkeyId 远一点，
     // 以后再加固定项也撞不上。
     static constexpr int kSwitchHotkeyBase = 20;
@@ -219,6 +232,8 @@ private:
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT HandleMessage(UINT, WPARAM, LPARAM);
     void ShowMenu();
+    // 注册一个固定的快捷键，替换 current 里原来那个。空的 = 只注销。
+    bool ClaimHotkey(int id, Hotkey& current, const Hotkey& hotkey);
     void AddTrayIcon();
     void RemoveTrayIcon();
     void ShowAlreadyRunningHint();
@@ -280,6 +295,9 @@ private:
     // What is currently registered, so a settings change can unregister the old one before
     // claiming the new one. Empty means nothing is registered.
     Hotkey pinHotkey_{};
+    Hotkey themeHotkey_{};
+    bool themeEnabled_{false}, themeLight_{true};
+    std::wstring themeNext_;
     // 当前注册着的那组切换键的修饰键；0＝没注册。
     UINT switchMods_{0};
     // Index -> WindowId for the dynamic block, rebuilt every time the menu opens.

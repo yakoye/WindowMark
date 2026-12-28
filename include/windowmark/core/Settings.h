@@ -307,8 +307,28 @@ struct MouseSettings {
     int wheelIntervalMs{50}; // 毫秒，越大越慢
 };
 
+// 明暗主题按时切换。什么时候切见 ThemeSchedule.h。
+enum class ThemeMode { Manual, Fixed, Sun };
+
+struct ThemeSettings {
+    bool enabled{false};
+    ThemeMode mode{ThemeMode::Sun};
+    int lightMinute{7 * 60};    // Fixed：几点变浅色，一天里的第几分钟
+    int darkMinute{19 * 60};
+    std::string city{"auto"};   // Sun：auto = 按系统时区选城市；custom = 用下面的经纬度
+    double latitude{39.90};
+    double longitude{116.41};
+    int sunriseOffset{0};       // 分钟，正 = 推后，负 = 提前
+    int sunsetOffset{0};
+    bool apps{true};            // 应用窗口
+    bool system{true};          // 任务栏、开始菜单
+    // 功能开着时才注册。全局快捷键先到先得，被占用时会明说。
+    std::string hotkey{"Ctrl+Shift+Win+D"};
+};
+
 struct Settings {
     MouseSettings mouse;
+    ThemeSettings theme;
     ImeGuardSettings imeGuard;
     DrawerSettings drawer;
     BorderSettings border;
@@ -325,6 +345,7 @@ struct Settings {
 
 [[nodiscard]] std::string ToString(Placement placement);
 [[nodiscard]] Placement PlacementFromString(const std::string& value);
+[[nodiscard]] std::string ToString(ThemeMode mode);
 [[nodiscard]] std::string ToString(BorderCorners corners);
 [[nodiscard]] BorderCorners BorderCornersFromString(const std::string& value);
 

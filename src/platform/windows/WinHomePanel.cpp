@@ -26,6 +26,7 @@ constexpr int kButtonW = 92;      // 「设置...」
 constexpr int kAppsButtonW = 104; // 「排除应用...」
 constexpr int kGap = 6;
 constexpr int kSectionGap = 12;
+constexpr int kCaptionRoom = 40;  // 标题栏和边框，宁可多留一点
 
 enum : int {
     kIdClose = IDCANCEL,
@@ -55,7 +56,7 @@ struct FeatureText {
 };
 
 // 说明写成「这东西是什么」+「手上怎么操作」两行。写长了没人看，写成功能清单又等于没说。
-constexpr std::array<FeatureText, 4> kFeatures{{
+constexpr std::array<FeatureText, 5> kFeatures{{
     {HomeFeature::Bookmarks, L"窗口书签",
      L"同一个程序开着的几个窗口，共享一排书签贴在窗口内侧，点一下直接切过去。",
      L"用法：鼠标移到窗口下沿那排彩色小块上；左键切换窗口，右键改名或把任意窗口拉成一组。",
@@ -72,6 +73,10 @@ constexpr std::array<FeatureText, 4> kFeatures{{
      L"按住一个修饰键，在窗口里任意位置拖动就能搬动它，不用够到标题栏。",
      L"用法：默认关着。打开后按住右 Alt 拖动；按一下不拖 = 窗口居中，用来救跑到屏幕外的窗口。",
      true, false},
+    {HomeFeature::Theme, L"明暗主题",
+     L"按日出日落或固定时间，自动切换 Windows 的浅色和深色。",
+     L"用法：默认关着。打开后到点自动切；随时按 Win+Ctrl+Shift+D 手动切，保持到下一次到点。",
+     false, false},
 }};
 
 [[nodiscard]] bool FeatureEnabled(const Settings& settings, HomeFeature feature) {
@@ -80,6 +85,7 @@ constexpr std::array<FeatureText, 4> kFeatures{{
     case HomeFeature::Borders:   return settings.border.enabled;
     case HomeFeature::Pinning:   return settings.pin.enabled;
     case HomeFeature::Drag:      return settings.drag.enabled;
+    case HomeFeature::Theme:     return settings.theme.enabled;
     }
     return false;
 }
@@ -190,7 +196,7 @@ private:
             if (ctx_.imeCommand) ctx_.imeCommand(id - 2051);
             RefreshStates(); return;
         }
-        // 四个开关：当场切、当场刷新，面板不关——它们不开窗口，关掉反而打断。
+        // 各功能的开关：当场切、当场刷新，面板不关——它们不开窗口，关掉反而打断。
         for (int i = 0; i < static_cast<int>(kFeatures.size()); ++i) {
             if (id == kIdToggleBase + i) {
                 if (ctx_.toggleFeature) ctx_.toggleFeature(kFeatures[static_cast<std::size_t>(i)].feature);
@@ -236,6 +242,7 @@ private:
         case HomeFeature::Borders:   return HomeAction::BorderSettings;
         case HomeFeature::Pinning:   return HomeAction::PinSettings;
         case HomeFeature::Drag:      return HomeAction::DragSettings;
+        case HomeFeature::Theme:     return HomeAction::ThemeSettings;
         }
         return HomeAction::None;
     }
@@ -245,7 +252,8 @@ private:
         case HomeFeature::Bookmarks: return HomeAction::BookmarkApps;
         case HomeFeature::Borders:   return HomeAction::BorderApps;
         case HomeFeature::Drag:      return HomeAction::DragApps;
-        case HomeFeature::Pinning:   break;
+        case HomeFeature::Pinning:
+        case HomeFeature::Theme:     break;
         }
         return HomeAction::None;
     }
@@ -302,6 +310,9 @@ private:
         font_ = CreateUiFont(dpi_, false);
         titleFont_ = CreateUiFont(dpi_, true);
 
+        // 小屏幕放不下时先收起用法那行，还放不下再收起说明，底部的按钮必须看得到。
+        const int room = MulDiv(work.bottom - work.top, 96, dpi_) - kCaptionRoom;
+        while (textLines_ > 0 && ContentHeight() > room) --textLines_;
         const int height = ContentHeight();
         RECT bounds{0, 0, Scale(kWidth), Scale(height)};
         AdjustWindowRectEx(&bounds, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE,
@@ -332,14 +343,15 @@ private:
     }
 
     // 布局是一列往下排，高度算一次、用两次（定窗口大小、摆控件），所以两处必须同一个公式。
-    [[nodiscard]] static int ContentHeight() {
-        int y = kPad + kRowH + kLineH + kSectionGap;                 // 标题 + 一句话
-        y += static_cast<int>(kFeatures.size()) * (kRowH + kGap + kLineH * 2 + kSectionGap);
-        y += kRowH + kGap + kLineH * 2 + kSectionGap;
+    [[nodiscard]] int SectionGap() const { return textLines_ == 2 ? kSectionGap : kGap; }
+    [[nodiscard]] int ContentHeight() const {
+        int y = kPad + kRowH + kLineH + SectionGap();                 // 标题 + 一句话
+        y += static_cast<int>(kFeatures.size()) * (kRowH + kGap + kLineH * textLines_ + SectionGap());
+        y += kRowH + kGap + kLineH * 2 + SectionGap();
         y += kRowH + kGap;                                         // 空位提示语开关
         y += kRowH + kGap; // 鼠标控制
         y += kRowH + kGap;                                          // 置顶刚才那个窗口
-        y += kRowH + kSectionGap;                                   // 开机启动 + 准星
+        y += kRowH + SectionGap();                                  // 开机启动 + 准星
         y += (kRowH + kGap) * 3;                                    // 程序级按钮三行
         y += kRowH + kPad;                                          // 关闭
         return y;
@@ -354,7 +366,7 @@ private:
         y += kRowH;
         Add(L"STATIC", L"下面每一项都可以单独开关；按钮进去是那一项的设置。", SS_LEFT, kPad, y,
             full, kLineH, -1);
-        y += kLineH + kSectionGap;
+        y += kLineH + SectionGap();
 
         for (int i = 0; i < static_cast<int>(kFeatures.size()); ++i) {
             const FeatureText& f = kFeatures[static_cast<std::size_t>(i)];
@@ -376,10 +388,9 @@ private:
                 Add(L"BUTTON", f.name, BS_AUTOCHECKBOX | WS_TABSTOP, kPad, y,
                     buttonX - kPad - kGap, kRowH, kIdToggleBase + i, true);
             y += kRowH + kGap;
-            Add(L"STATIC", f.what, SS_LEFT, kPad, y, full, kLineH, -1);
-            y += kLineH;
-            Add(L"STATIC", f.how, SS_LEFT, kPad, y, full, kLineH, -1);
-            y += kLineH + kSectionGap;
+            if (textLines_ >= 1) { Add(L"STATIC", f.what, SS_LEFT, kPad, y, full, kLineH, -1); y += kLineH; }
+            if (textLines_ >= 2) { Add(L"STATIC", f.how, SS_LEFT, kPad, y, full, kLineH, -1); y += kLineH; }
+            y += SectionGap();
         }
 
         Add(L"BUTTON", L"鼠标控制...（滚轮、指针速度与拖尾）", BS_PUSHBUTTON | WS_TABSTOP, kPad, y, full, kRowH, 2056);
@@ -395,7 +406,7 @@ private:
                         kPad, y, full, kRowH, 2055);
         y += kRowH + kGap;
         imeStatus_ = Add(L"STATIC", L"", SS_LEFT, kPad, y, full, kLineH * 2, -1);
-        y += kLineH * 2 + kSectionGap;
+        y += kLineH * 2 + SectionGap();
 
         // 置顶刚才那个窗口：面板是从托盘点出来的，而托盘和面板都不在跟踪列表里，所以程序
         // 记着的「最后一个被跟踪的活动窗口」正是用户打开面板之前在用的那个。
@@ -409,7 +420,7 @@ private:
 
         autoStart_ = Add(L"BUTTON", L"开机时自动启动 WindowMark", BS_AUTOCHECKBOX | WS_TABSTOP,
                          kPad, y, full, kRowH, kIdAutoStart);
-        y += kRowH + kSectionGap;
+        y += kRowH + SectionGap();
 
         // 程序级入口。两列，顺序按「多久用一次」排。
         const int halfW = (full - kGap) / 2;
@@ -487,8 +498,9 @@ private:
     HFONT font_{};
     HFONT titleFont_{};
     int dpi_{96};
+    int textLines_{2};   // 每项功能下面显示几行说明
     HomeAction action_{HomeAction::None};
-    std::array<HWND, 4> toggles_{};
+    std::array<HWND, kFeatures.size()> toggles_{};
     HWND autoStart_{};
     HWND imeToggle_{}, imeStatus_{}, imeHints_{};
     std::wstring imeLabel_, imeStatusText_;

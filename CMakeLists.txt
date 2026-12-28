@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(WindowMark VERSION 0.7.4 LANGUAGES CXX)
+project(WindowMark VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,6 +50,7 @@ add_library(windowmark_core STATIC
     src/core/PreviewStack.cpp
     src/core/Settings.cpp
     src/core/ShadowMeasure.cpp
+    src/core/ThemeSchedule.cpp
     src/core/Types.cpp
 )
 
@@ -138,6 +139,8 @@ if(WIN32)
         src/platform/windows/WinMouseControl.cpp
         src/platform/windows/WinMouseSettings.cpp
         src/platform/windows/WinPointerTrail.cpp
+        src/platform/windows/WinThemeSwitch.cpp
+        src/platform/windows/WinThemeSettings.cpp
         src/platform/windows/WinImeTrayGuard.cpp
         tools/ime-tray-guard/ImeGuardClient.cpp
         src/platform/windows/WinMain.cpp
@@ -397,6 +400,14 @@ if(WINDOWMARK_BUILD_TESTS)
             target_compile_options(windowmark_mouse_tests PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
         endif()
         add_test(NAME windowmark_mouse_tests COMMAND windowmark_mouse_tests)
+        add_executable(windowmark_theme_tests tests/theme_tests.cpp src/platform/windows/WinThemeSwitch.cpp)
+        target_include_directories(windowmark_theme_tests PRIVATE include src/platform/windows)
+        target_compile_definitions(windowmark_theme_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(windowmark_theme_tests PRIVATE windowmark_core user32 advapi32)
+        if(MSVC)
+            target_compile_options(windowmark_theme_tests PRIVATE /W4 /WX /permissive- /EHsc /utf-8)
+        endif()
+        add_test(NAME windowmark_theme_tests COMMAND windowmark_theme_tests)
         add_executable(windowmark_ime_width_tests tests/ime_width_tests.cpp)
         target_include_directories(windowmark_ime_width_tests PRIVATE tools/ime-tray-guard)
         target_compile_definitions(windowmark_ime_width_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

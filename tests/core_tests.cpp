@@ -14,6 +14,7 @@
 #include "windowmark/core/PointerTrail.h"
 #include "windowmark/core/Settings.h"
 #include "windowmark/core/ShadowMeasure.h"
+#include "windowmark/core/ThemeSchedule.h"
 
 #include <algorithm>
 #include <chrono>
@@ -2940,6 +2941,109 @@ void TestSquareWindowSetting() {
     std::filesystem::remove(path);
 }
 
+void TestThemeSchedule() {
+    using namespace windowmark;
+    CHECK(DayNumber(1970, 1, 1) == 0 && DayNumber(2000, 3, 1) == 11017 && DayNumber(1969, 12, 31) == -1);
+    CHECK(ParseClock("7:05") == 425 && ParseClock(" 23:59 ") == 1439 && ParseClock("00:00") == 0);
+    for (const char* bad : {"", "24:00", "7:60", "7:5", "7", ":30", "123:00", "a:00", "07:0x", "-1:00"})
+        CHECK(!ParseClock(bad));
+    CHECK(FormatClock(425) == "07:05" && FormatClock(1440) == "00:00" && FormatClock(-1) == "23:59");
+
+    // 对照公开的日出日落时刻，允许差 3 分钟。
+    const auto near3 = [](long long minute, long long day, int clock) {
+        return std::llabs(minute - day * 1440 - clock) <= 3;
+    };
+    const long long winter = DayNumber(2026, 12, 28);
+    auto sun = SunTimesFor(winter, {39.90, 116.41}, 480);            // 北京 07:35 / 16:57
+    CHECK(near3(sun.sunrise, winter, 7 * 60 + 35) && near3(sun.sunset, winter, 16 * 60 + 57));
+    sun = SunTimesFor(winter, {35.68, 139.69}, 540);                 // 东京 06:49 / 16:34
+    CHECK(near3(sun.sunrise, winter, 6 * 60 + 49) && near3(sun.sunset, winter, 16 * 60 + 34));
+    const long long summer = DayNumber(2026, 6, 21);
+    sun = SunTimesFor(summer, {51.51, -0.13}, 60);                   // 伦敦 04:43 / 21:21
+    CHECK(near3(sun.sunrise, summer, 4 * 60 + 43) && near3(sun.sunset, summer, 21 * 60 + 21));
+    CHECK(SunTimesFor(summer, {78.2, 15.6}, 120).kind == SunDay::AlwaysUp);
+    CHECK(SunTimesFor(winter, {78.2, 15.6}, 60).kind == SunDay::AlwaysDown);
+
+    ThemeSettings fixed;
+    fixed.mode = ThemeMode::Fixed;
+    const long long day = winter * 1440;
+    auto plan = PlanTheme(fixed, day + 6 * 60 + 59, {}, 0);
+    CHECK(plan.current && !plan.current->light && plan.current->id == (winter - 1) * 2);
+    CHECK(plan.next && plan.next->light && plan.next->minute == day + 7 * 60);
+    plan = PlanTheme(fixed, day + 7 * 60, {}, 0);
+    CHECK(plan.current && plan.current->light && plan.current->id == winter * 2 + 1);
+    CHECK(plan.next && !plan.next->light && plan.next->minute == day + 19 * 60);
+    plan = PlanTheme(fixed, day + 23 * 60, {}, 0);
+    CHECK(!plan.current->light && plan.next->minute == day + 1440 + 7 * 60);
+    fixed.lightMinute = 22 * 60;                                      // 上夜班：晚上浅、白天深
+    fixed.darkMinute = 6 * 60;
+    CHECK(PlanTheme(fixed, day + 60, {}, 0).current->light);
+    CHECK(!PlanTheme(fixed, day + 12 * 60, {}, 0).current->light);
+    CHECK(PlanTheme(fixed, day + 23 * 60, {}, 0).current->light);
+
+    ThemeSettings sunny;
+    const GeoPoint beijing = ThemeLocation(sunny, "China Standard Time", 480);
+    CHECK(beijing.latitude == 39.90);
+    plan = PlanTheme(sunny, day + 12 * 60, beijing, 480);
+    CHECK(plan.current->light && !plan.next->light);
+    const long long sunset = plan.next->minute;
+    CHECK(!PlanTheme(sunny, sunset, beijing, 480).current->light);
+    CHECK(PlanTheme(sunny, sunset - 1, beijing, 480).current->light);
+    sunny.sunsetOffset = -30;
+    CHECK(PlanTheme(sunny, day + 12 * 60, beijing, 480).next->minute == sunset - 30);
+    sunny.sunsetOffset = 0;
+    // 城市和本机时区差很远：纽约的白天在东京是夜里，照样按纽约的太阳走。
+    const GeoPoint newYork = FindThemeCity("newyork")->where;
+    CHECK(!PlanTheme(sunny, day + 12 * 60, newYork, 540).current->light);
+    CHECK(PlanTheme(sunny, day + 60, newYork, 540).current->light);
+    // 极昼极夜没有日出日落，也没有下一次切换。
+    CHECK(!PlanTheme(sunny, day + 12 * 60, {78.2, 15.6}, 60).current->light);
+    CHECK(!PlanTheme(sunny, day + 12 * 60, {78.2, 15.6}, 60).next);
+    CHECK(PlanTheme(sunny, summer * 1440 + 5, {78.2, 15.6}, 120).current->light);
+    // 每一分钟都必须有结论，而且一天正好变两次。
+    int changes = 0;
+    bool before = PlanTheme(sunny, day, beijing, 480).current->light;
+    for (int minute = 1; minute <= 1440; ++minute) {
+        const auto one = PlanTheme(sunny, day + minute, beijing, 480);
+        CHECK(one.current && one.next && one.next->minute > day + minute);
+        if (one.current->light != before) { before = !before; ++changes; }
+    }
+    CHECK(changes == 2);
+
+    fixed.mode = ThemeMode::Manual;
+    CHECK(!PlanTheme(fixed, day, {}, 0).current && !PlanTheme(fixed, day, {}, 0).next);
+
+    sunny.city = "tokyo";
+    CHECK(ThemeLocation(sunny, "China Standard Time", 480).longitude == 139.69);
+    sunny.city = "custom"; sunny.latitude = 1.5; sunny.longitude = 2.5;
+    CHECK(ThemeLocation(sunny, "China Standard Time", 480).latitude == 1.5);
+    sunny.city = "auto";
+    CHECK(ThemeLocation(sunny, "Nowhere Standard Time", 330).longitude == 82.5);
+    for (const auto& one : kThemeCities) CHECK(FindThemeCity(one.key) == &one);   // 没有重名
+}
+
+void TestThemeSettings() {
+    using namespace windowmark;
+    const auto path = std::filesystem::temp_directory_path() / "windowmark-theme-settings.conf";
+    std::filesystem::remove(path);
+    const Settings fresh = Settings::LoadOrCreate(path);
+    CHECK(!fresh.theme.enabled && fresh.theme.mode == ThemeMode::Sun && fresh.theme.city == "auto");
+    Settings one;
+    auto& theme = one.theme;
+    theme.enabled = true; theme.mode = ThemeMode::Fixed; theme.lightMinute = 395; theme.darkMinute = 1111;
+    theme.city = "custom"; theme.latitude = -33.87; theme.longitude = 151.21;
+    theme.sunriseOffset = 15; theme.sunsetOffset = -40; theme.system = false; theme.hotkey.clear();
+    CHECK(Settings::Save(path, one));
+    const auto back = Settings::LoadOrCreate(path).theme;
+    CHECK(back.enabled && back.mode == ThemeMode::Fixed && back.lightMinute == 395 && back.darkMinute == 1111);
+    CHECK(back.city == "custom" && back.latitude == -33.87 && back.longitude == 151.21);
+    CHECK(back.sunriseOffset == 15 && back.sunsetOffset == -40 && back.apps && !back.system && back.hotkey.empty());
+    { std::ofstream bad(path); bad << "theme.light_at=99:99\ntheme.city=atlantis\ntheme.latitude=500\ntheme.longitude=x\n"; }
+    const auto kept = Settings::LoadOrCreate(path).theme;
+    CHECK(kept.lightMinute == 420 && kept.city == "auto" && kept.latitude == 39.90 && kept.longitude == 116.41);
+    std::filesystem::remove(path);
+}
+
 void TestLogRetention() {
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /
@@ -3012,6 +3116,8 @@ int main() {
     TestTrailSettings();
     TestShadowMeasure();
     TestLogRetention();
+    TestThemeSchedule();
+    TestThemeSettings();
     TestSquareWindowSetting();
     std::cout << "WindowMark core tests passed.\n";
     return 0;

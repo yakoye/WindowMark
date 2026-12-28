@@ -16,6 +16,7 @@
 #include "WinRenameDialog.h"
 #include "WinSelectionDialog.h"
 #include "WinSettingsDialog.h"
+#include "WinThemeSwitch.h"
 #include "WinUtil.h"
 #include "WinWindowBackend.h"
 
@@ -338,6 +339,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring mouseError;
     const bool mouseStarted = mouseControl.Recover(mouseError) && mouseControl.Apply(settings.mouse, mouseError);
 
+    windowmark::win::WinThemeSwitch themeSwitch(settingsPath.parent_path());
+
     // Every dialog below is modal to the hidden tray window. Disabling that window blocks
     // input to it but not the tray icon's callback message, so the menu stayed usable and
     // could stack a second copy of any dialog on top of the first.
@@ -475,6 +478,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         control.SetBorderState(now.border.enabled);
         control.SetPinState(now.pin.enabled);
         control.SetDragState(now.drag.enabled);
+        control.SetThemeState(now.theme.enabled, themeSwitch.LightNow(), L"下一次：" + themeSwitch.NextText());
     };
     handlers.onToggleBookmarks = [&]() {
         coordinator.SetOverlayEnabled(!coordinator.OverlayEnabled());
@@ -695,6 +699,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         case F::Drag:
             control.RunCommandNow(windowmark::win::WinControlWindow::kToggleDragCommand);
             break;
+        case F::Theme:
+            control.RunCommandNow(windowmark::win::WinControlWindow::kToggleThemeCommand);
+            break;
         }
     };
     homeContext.autoStartEnabled = []() { return windowmark::app::IsAutoStartEnabled(); };
@@ -746,6 +753,44 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     handlers.onToggleTrail = [&]() {
         auto value = coordinator.CurrentSettings().mouse; value.trail.enabled = !mouseControl.TrailActive(); applyMouse(value);
     };
+    // 功能关着就不占快捷键。
+    const auto applyThemeHotkey = [&]() {
+        const auto& theme = coordinator.CurrentSettings().theme;
+        return control.SetThemeHotkey(theme.enabled ? windowmark::ParseHotkey(theme.hotkey)
+                                                    : windowmark::Hotkey{});
+    };
+    const auto applyTheme = [&](const windowmark::ThemeSettings& value) {
+        auto next = coordinator.CurrentSettings();
+        next.theme = value;
+        if (!windowmark::Settings::Save(settingsPath, next)) {
+            control.ShowBalloon(L"明暗主题", L"设置保存失败，本次更改未保留。请检查配置文件权限。");
+            return;
+        }
+        coordinator.UpdateSettings(next);
+        themeSwitch.Configure(value, true);
+        std::wstring note;
+        if (!applyThemeHotkey())
+            note = L"快捷键 " + windowmark::FormatHotkeyWide(windowmark::ParseHotkey(value.hotkey)) +
+                   L" 已被别的程序占用，请在「主题设置」里换一个。";
+        else if (value.enabled && windowmark::win::WinThemeSwitch::PowerToysAlsoSwitching())
+            note = L"PowerToys 的 Light Switch 也在运行，两边会各切各的。建议在 PowerToys 里关掉它。";
+        if (!note.empty()) control.ShowBalloon(L"明暗主题", note);
+    };
+    handlers.onToggleTheme = [&]() {
+        auto value = coordinator.CurrentSettings().theme;
+        value.enabled = !value.enabled;
+        applyTheme(value);
+    };
+    handlers.onSwitchTheme = [&]() {
+        if (!themeSwitch.Toggle())
+            control.ShowBalloon(L"明暗主题", L"没能切换：Windows 正开着高对比度，或主题设置不允许修改。");
+    };
+    handlers.onThemeSettings = [&]() {
+        exclusive([&]() {
+            auto value = coordinator.CurrentSettings().theme;
+            if (windowmark::win::ShowThemeSettings(control.NativeHandle(), value)) applyTheme(value);
+        });
+    };
     handlers.onShowPanel = [&]() {
         using Action = windowmark::win::HomeAction;
         using Cmd = windowmark::win::WinControlWindow;
@@ -769,6 +814,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         case Action::BorderApps:       control.RunCommand(Cmd::kBorderExcludeCommand); break;
         case Action::PinSettings:      control.RunCommand(Cmd::kPinSettingsCommand); break;
         case Action::PinGrab:          control.RunCommand(Cmd::kGrabToPinCommand); break;
+        case Action::ThemeSettings:    control.RunCommand(Cmd::kThemeSettingsCommand); break;
         case Action::DragSettings:     control.RunCommand(Cmd::kDragSettingsCommand); break;
         case Action::DragApps:         control.RunCommand(Cmd::kDragExcludeCommand); break;
         case Action::PinLastWindow:    control.RunCommand(Cmd::kPinLastWindowCommand); break;
@@ -1105,6 +1151,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     reapplyHotkey = [&]() { applyHotkey(true); };
     // 切换快捷键同理：启动时不打扰，改完设置立刻说。
     applySwitchHotkeys(false);
+    applyThemeHotkey();
+    themeSwitch.Configure(coordinator.CurrentSettings().theme, false);
     LogAutoStartPhase(autoStartLaunch, L"running");
 
     control.SetPinnedProvider([&]() {
@@ -1138,6 +1186,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     constexpr UINT kWatchdogIntervalMs = 5000;
     const UINT_PTR watchdog = SetTimer(nullptr, kWatchdogTimer, kWatchdogIntervalMs, nullptr);
 
+    // 主题另用一个带回调的定时器：面板、菜单、设置窗口开着时走的是它们自己的消息循环，
+    // 上面那个收不到，会错过到点切换；带回调的由 DispatchMessage 直接调用，不受影响。
+    static windowmark::win::WinThemeSwitch* themeTarget = nullptr;
+    themeTarget = &themeSwitch;
+    const UINT_PTR themeTimer = SetTimer(nullptr, 0, kWatchdogIntervalMs, [](HWND, UINT, UINT_PTR, DWORD) {
+        if (themeTarget) themeTarget->Tick();
+    });
+
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.message == WM_TIMER && msg.hwnd == nullptr && msg.wParam == watchdog) {
@@ -1162,6 +1218,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&msg);
     }
     if (watchdog) KillTimer(nullptr, watchdog);
+    if (themeTimer) KillTimer(nullptr, themeTimer);
+    themeTarget = nullptr;
 
     // Explicit shutdown order: UI first, then overlay/preview/hooks.
     // Even if the process is force-terminated, all owned HWNDs disappear with the process.

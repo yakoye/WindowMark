@@ -57,6 +57,9 @@ bool WinControlWindow::Start(Handlers handlers) {
         {L"onTogglePointer", static_cast<bool>(handlers_.onTogglePointer)},
         {L"onToggleTrail", static_cast<bool>(handlers_.onToggleTrail)},
         {L"onToggleAll", static_cast<bool>(handlers_.onToggleAll)},
+        {L"onToggleTheme", static_cast<bool>(handlers_.onToggleTheme)},
+        {L"onSwitchTheme", static_cast<bool>(handlers_.onSwitchTheme)},
+        {L"onThemeSettings", static_cast<bool>(handlers_.onThemeSettings)},
         {L"onToggleDrag", static_cast<bool>(handlers_.onToggleDrag)},
         {L"onRawMouse", static_cast<bool>(handlers_.onRawMouse)},
         {L"onDragSettings", static_cast<bool>(handlers_.onDragSettings)},
@@ -123,10 +126,8 @@ bool WinControlWindow::Start(Handlers handlers) {
 void WinControlWindow::Stop() noexcept {
     if (!hwnd_) return;
     DestroyGrabHandle();
-    if (!pinHotkey_.Empty()) {
-        UnregisterHotKey(hwnd_, kPinHotkeyId);
-        pinHotkey_ = {};
-    }
+    SetPinHotkey({});
+    SetThemeHotkey({});
     SetSwitchHotkeys(0);
     RemoveTrayIcon();
     DestroyWindow(hwnd_);
@@ -165,23 +166,31 @@ std::wstring WinControlWindow::SetSwitchHotkeys(UINT mods) {
 }
 
 bool WinControlWindow::SetPinHotkey(const Hotkey& hotkey) {
-    if (!hwnd_) return false;
-    if (hotkey == pinHotkey_) return true;   // nothing to do; re-registering would fail
+    return ClaimHotkey(kPinHotkeyId, pinHotkey_, hotkey);
+}
 
-    if (!pinHotkey_.Empty()) {
-        UnregisterHotKey(hwnd_, kPinHotkeyId);
-        pinHotkey_ = {};
+bool WinControlWindow::SetThemeHotkey(const Hotkey& hotkey) {
+    return ClaimHotkey(kThemeHotkeyId, themeHotkey_, hotkey);
+}
+
+bool WinControlWindow::ClaimHotkey(int id, Hotkey& current, const Hotkey& hotkey) {
+    if (!hwnd_) return false;
+    if (hotkey == current) return true;   // nothing to do; re-registering would fail
+
+    if (!current.Empty()) {
+        UnregisterHotKey(hwnd_, id);
+        current = {};
     }
     if (!hotkey.Valid()) return true;   // clearing the shortcut is not a failure
 
-    // MOD_NOREPEAT: without it, holding the keys down toggles the pin over and over.
+    // MOD_NOREPEAT: without it, holding the keys down toggles over and over.
     constexpr UINT kNoRepeat = 0x4000;
-    if (!RegisterHotKey(hwnd_, kPinHotkeyId, hotkey.mods | kNoRepeat, hotkey.key)) {
+    if (!RegisterHotKey(hwnd_, id, hotkey.mods | kNoRepeat, hotkey.key)) {
         PinDiag(L"快捷键注册失败: %s (错误 %lu)",
                 FormatHotkeyWide(hotkey).c_str(), GetLastError());
         return false;
     }
-    pinHotkey_ = hotkey;
+    current = hotkey;
     PinDiag(L"快捷键已注册: %s", FormatHotkeyWide(hotkey).c_str());
     return true;
 }
@@ -728,6 +737,19 @@ void WinControlWindow::ShowMenu() {
                     reinterpret_cast<UINT_PTR>(mouse), L"鼠标控制");
     }
 
+    HMENU theme = CreatePopupMenu();
+    if (theme) {
+        AppendMenuW(theme, MF_STRING | (themeEnabled_ ? MF_CHECKED : MF_UNCHECKED), kToggleThemeCommand,
+                    L"启用明暗主题");
+        // 功能关着也能点：它只是现在切一下，不需要时间表。
+        AppendMenuW(theme, MF_STRING, kSwitchThemeCommand, themeLight_ ? L"现在切到深色" : L"现在切到浅色");
+        if (themeEnabled_) AppendMenuW(theme, MF_STRING | MF_DISABLED, 0, themeNext_.c_str());
+        AppendMenuW(theme, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(theme, MF_STRING, kThemeSettingsCommand, L"主题设置...");
+        AppendMenuW(menu, MF_POPUP | (themeEnabled_ ? MF_CHECKED : MF_UNCHECKED),
+                    reinterpret_cast<UINT_PTR>(theme), L"明暗主题");
+    }
+
     {
         HMENU ime = CreatePopupMenu();
         AppendMenuW(ime, MF_STRING | MF_DISABLED, 0, imeStatus_.c_str());
@@ -858,6 +880,10 @@ LRESULT WinControlWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
             handlers_.onPinHotkey();
             return 0;
         }
+        if (static_cast<int>(wParam) == kThemeHotkeyId) {
+            if (handlers_.onSwitchTheme) handlers_.onSwitchTheme();
+            return 0;
+        }
         if (static_cast<int>(wParam) == kSwitchPreviousId && handlers_.onSwitchPrevious) {
             handlers_.onSwitchPrevious();
             return 0;
@@ -971,6 +997,9 @@ LRESULT WinControlWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) 
         case kToggleWheelCommand: handler = &handlers_.onToggleWheel; break;
         case kTogglePointerCommand: handler = &handlers_.onTogglePointer; break;
         case kToggleTrailCommand: handler = &handlers_.onToggleTrail; break;
+        case kToggleThemeCommand: handler = &handlers_.onToggleTheme; break;
+        case kSwitchThemeCommand: handler = &handlers_.onSwitchTheme; break;
+        case kThemeSettingsCommand: handler = &handlers_.onThemeSettings; break;
         case kToggleDragCommand:     handler = &handlers_.onToggleDrag; break;
         case kDragSettingsCommand:   handler = &handlers_.onDragSettings; break;
         case kDragExcludeCommand:    handler = &handlers_.onDragExcludeApps; break;

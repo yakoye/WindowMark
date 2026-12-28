@@ -15,6 +15,13 @@
 
 详见[鼠标控制说明](docs/features/Mouse-Control.md)与[0.6.5 测试记录](docs/tests/Mouse-Control-0.6.5-20261124.md)。
 
+## 明暗主题
+
+托盘右键 → **明暗主题** → 启用明暗主题。默认按日出日落切换 Windows 的浅色和深色，也可以改成固定时间，或只手动切换。
+随时按 Win+Ctrl+Shift+D 手动切，保持到下一次到点。日出日落在本机计算，不联网。Windows 10 和 11 都能用，不需要 PowerToys。
+
+详见[明暗主题说明](docs/features/Light-Dark-Theme.md)。
+
 ## 任务栏输入法占位保护与轻松提示语
 
 0.6.12 在连接前先检查系统 XAML 映像，进入 Explorer 后再校验实际加载的组件。未知映像会提示更新并保留开关。旧版若已在当前 Explorer 中连接失败，需要等资源管理器正常重建或下次登录后才能使用新组件。WindowMark 不会自动重启资源管理器。
@@ -108,7 +115,7 @@ full history.
 ## 单 EXE 绿色版
 
 后续用户下载文件统一为 **WindowMark.exe**，GitHub 附件、本机和 NAS 正式归档采用同样格式。
-当前构建版本为 0.7.4，已发布的 v0.6.3 ZIP 保留原样。
+当前构建版本为 0.8.0，已发布的 v0.6.3 ZIP 保留原样。
 
 1. 将 EXE 放到可写文件夹，双击运行；不需要解压配套 tools 或创建 portable.on。
 2. 配置固定保存在旁边的 `settings.conf`，输入法保护数据保存在 `ImeTrayGuard/`。

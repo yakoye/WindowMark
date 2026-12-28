@@ -35,6 +35,7 @@ enum class HomeAction {
     PinSettings,
     PinGrab,
     MouseSettings,
+    ThemeSettings,
     DragSettings,
     DragApps,
     PinLastWindow,
@@ -48,7 +49,7 @@ enum class HomeAction {
     Exit,
 };
 
-enum class HomeFeature { Bookmarks, Borders, Pinning, Drag };
+enum class HomeFeature { Bookmarks, Borders, Pinning, Drag, Theme };
 
 struct HomePanelContext {
     std::function<void(int)> imeCommand;

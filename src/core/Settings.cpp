@@ -1,6 +1,7 @@
 #include "windowmark/core/Settings.h"
 
 #include "windowmark/core/PointerTrail.h"
+#include "windowmark/core/ThemeSchedule.h"
 
 #include <algorithm>
 #include <cctype>
@@ -43,6 +44,18 @@ int ParseInt(const std::unordered_map<std::string, std::string>& values,
     }
     try {
         return std::clamp(std::stoi(it->second), minValue, maxValue);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+double ParseDouble(const std::unordered_map<std::string, std::string>& values,
+                   const std::string& key, double fallback, double minValue, double maxValue) {
+    const auto it = values.find(key);
+    if (it == values.end()) return fallback;
+    try {
+        const double value = std::stod(it->second);
+        return value >= minValue && value <= maxValue ? value : fallback;
     } catch (...) {
         return fallback;
     }
@@ -172,6 +185,15 @@ std::string ColorToString(unsigned color) {
 }
 
 } // namespace
+
+std::string ToString(ThemeMode mode) {
+    switch (mode) {
+    case ThemeMode::Manual: return "manual";
+    case ThemeMode::Fixed: return "fixed";
+    case ThemeMode::Sun:
+    default: return "sun";
+    }
+}
 
 std::string ToString(BorderCorners corners) {
     switch (corners) {
@@ -349,6 +371,29 @@ Settings Settings::LoadOrCreate(const std::filesystem::path& filePath) {
     if (const auto it = values.find("mouse.trail_arrow_shape"); it != values.end())
         settings.mouse.trail.arrowShape = ToString(ParseArrowShape(it->second));
     settings.mouse.trail.arrowPercent = ParseInt(values, "mouse.trail_arrow_size", 50, 25, 150);
+    auto& theme = settings.theme;
+    if (const auto it = values.find("theme.enabled"); it != values.end())
+        theme.enabled = ParseBool(it->second, false);
+    if (const auto it = values.find("theme.mode"); it != values.end())
+        theme.mode = it->second == "manual"  ? ThemeMode::Manual
+                     : it->second == "fixed" ? ThemeMode::Fixed
+                                             : ThemeMode::Sun;
+    if (const auto it = values.find("theme.light_at"); it != values.end())
+        theme.lightMinute = ParseClock(it->second).value_or(theme.lightMinute);
+    if (const auto it = values.find("theme.dark_at"); it != values.end())
+        theme.darkMinute = ParseClock(it->second).value_or(theme.darkMinute);
+    if (const auto it = values.find("theme.city");
+        it != values.end() && (it->second == "custom" || FindThemeCity(it->second)))
+        theme.city = it->second;
+    theme.latitude = ParseDouble(values, "theme.latitude", theme.latitude, -90, 90);
+    theme.longitude = ParseDouble(values, "theme.longitude", theme.longitude, -180, 180);
+    theme.sunriseOffset = ParseInt(values, "theme.sunrise_offset", 0, -180, 180);
+    theme.sunsetOffset = ParseInt(values, "theme.sunset_offset", 0, -180, 180);
+    if (const auto it = values.find("theme.apps"); it != values.end())
+        theme.apps = ParseBool(it->second, true);
+    if (const auto it = values.find("theme.system"); it != values.end())
+        theme.system = ParseBool(it->second, true);
+    if (const auto it = values.find("theme.hotkey"); it != values.end()) theme.hotkey = it->second;
     if (const auto it = values.find("ime_guard.enabled"); it != values.end()) {
         settings.imeGuard.enabled = ParseBool(it->second, false);
     }
@@ -423,6 +468,24 @@ bool Settings::Save(const std::filesystem::path& filePath, const Settings& setti
     output << "mouse.trail_arrow=" << (settings.mouse.trail.arrow ? "true" : "false") << "\n";
     output << "mouse.trail_arrow_shape=" << settings.mouse.trail.arrowShape << "\n";
     output << "mouse.trail_arrow_size=" << settings.mouse.trail.arrowPercent << "\n";
+    const auto& theme = settings.theme;
+    output << "# 明暗主题：按时间自动切换 Windows 的浅色 / 深色\n";
+    output << "#   mode      sun 日出到日落 | fixed 固定时间 | manual 只用快捷键和菜单手动切\n";
+    output << "#   city      auto 按系统时区选 | custom 用 latitude / longitude | 城市名（在设置窗口里选）\n";
+    output << "#   *_offset  日出日落前后挪多少分钟，负数提前\n";
+    output << "#   apps 应用窗口；system 任务栏和开始菜单。hotkey 留空 = 不用快捷键\n";
+    output << "theme.enabled=" << (theme.enabled ? "true" : "false") << "\n";
+    output << "theme.mode=" << ToString(theme.mode) << "\n";
+    output << "theme.light_at=" << FormatClock(theme.lightMinute) << "\n";
+    output << "theme.dark_at=" << FormatClock(theme.darkMinute) << "\n";
+    output << "theme.city=" << theme.city << "\n";
+    output << "theme.latitude=" << theme.latitude << "\n";
+    output << "theme.longitude=" << theme.longitude << "\n";
+    output << "theme.sunrise_offset=" << theme.sunriseOffset << "\n";
+    output << "theme.sunset_offset=" << theme.sunsetOffset << "\n";
+    output << "theme.apps=" << (theme.apps ? "true" : "false") << "\n";
+    output << "theme.system=" << (theme.system ? "true" : "false") << "\n";
+    output << "theme.hotkey=" << theme.hotkey << "\n";
     output << "# Edit this file, then restart WindowMark.\n\n";
     output << "ime_guard.enabled=" << (settings.imeGuard.enabled ? "true" : "false") << "\n";
     output << "ime_guard.show_hints=" << (settings.imeGuard.showHints ? "true" : "false") << "\n";
